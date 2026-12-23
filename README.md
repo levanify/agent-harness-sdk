@@ -88,7 +88,7 @@ await client.putConnection("office", {
 |                                                                  | Address when it runs on this machine | Key                       |
 | ---------------------------------------------------------------- | ------------------------------------ | ------------------------- |
 | [Agent Office SDK](https://github.com/levanify/agent-office-sdk) | `http://localhost:4100/mcp`          | Settings, Agents and apps |
-| Agent Sites SDK   | `http://localhost:8787/mcp`          | Agents page               |
+| Agent Sites SDK                                                  | `http://localhost:8787/mcp`          | Agents page               |
 | Agent Memory SDK                                                 | `http://127.0.0.1:7490/mcp`          | Its owner key             |
 
 Servers on a private network must be named in `HARNESS_TRUSTED_HOSTS`, for example `localhost:4100`. Any other remote MCP server works the same way. `trusted: true` runs a server's tools without asking. `connections` on a conversation limits it to some of them.
@@ -122,15 +122,15 @@ Another sandbox (E2B, Modal, AgentCore and so on) fits if it can run the image a
 
 ## What is tested and what is not
 
-|                                                                      |                                                                                                                              |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+|                                                                      |                                                                                                                                              |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Real Claude, Codex and Antigravity programs against a scripted model | 13 shared cases each: streaming, tools, approvals, questions, stop, resume, lost session, killed process, wrong key, no secrets left on disk |
-| The same cases inside Docker                                         | Yes, plus tests of the isolation                                                                                             |
-| Real Office, Sites and Memory servers                                | Each harness wrote something, and all three found it                                                                         |
-| **Real models**                                                      | **Claude only**, with a login. Codex reached OpenAI but its plan had no quota left. There was no Gemini key                  |
-| Amazon Bedrock                                                       | The requests look right against a stand-in. No call to AWS was made. Claude models only                                      |
-| Load, several servers                                                | No. One server with SQLite                                                                                                   |
-| Windows                                                              | No. macOS on Apple silicon, and Linux in Docker                                                                              |
+| The same cases inside Docker                                         | Yes, plus tests of the isolation                                                                                                             |
+| Real Office, Sites and Memory servers                                | Each harness wrote something, and all three found it                                                                                         |
+| **Real models**                                                      | **Claude only**, with a login. Codex reached OpenAI but its plan had no quota left. There was no Gemini key                                  |
+| Amazon Bedrock                                                       | The requests look right against a stand-in. No call to AWS was made. Claude models only                                                      |
+| Load, several servers                                                | No. One server with SQLite                                                                                                                   |
+| Windows                                                              | No. macOS on Apple silicon, and Linux in Docker                                                                                              |
 
 So before you ship, try one real turn with tools on each key you plan to offer. `HARNESS_TEST_LIVE=claude-haiku-5-5 pnpm vitest run live` does a small one on this machine's login.
 
