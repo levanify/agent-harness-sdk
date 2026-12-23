@@ -7,6 +7,7 @@ import type {
   HarnessId,
   McpServer,
   Model,
+  ToolAccess,
   TurnResult,
 } from "./contracts.ts";
 import { isLogEvent } from "./contracts.ts";
@@ -25,7 +26,7 @@ import {
   type Store,
   type TurnOutcome,
 } from "./ports.ts";
-import { Turn } from "./turn.ts";
+import { Turn, TurnStopped } from "./turn.ts";
 
 export type EngineOptions = {
   harnesses: readonly Harness[];
@@ -37,6 +38,8 @@ export type EngineOptions = {
   /** The MCP servers this conversation's owner has connected, with their secrets. */
   mcpServers?(conversation: Conversation): Promise<readonly McpServer[]>;
   models?: readonly Model[];
+  /** What conversations may use. `workspace` is for harnesses in a sandbox. Default: `mcp`. */
+  tools?: readonly ToolAccess[];
   limits?: Partial<Limits>;
 };
 
@@ -76,18 +79,21 @@ type Running = {
 
 export class Engine {
   readonly models: readonly Model[];
+  readonly tools: readonly ToolAccess[];
   readonly #options: EngineOptions;
   readonly #limits: Limits;
   readonly #harnesses: Map<HarnessId, Harness>;
-  readonly #turns = new Map<string, Turn | "starting">();
+  /** `reserved`: a turn is about to start, or the conversation is being deleted. */
+  readonly #turns = new Map<string, Turn | "reserved">();
   readonly #done = new Map<string, Promise<void>>();
   readonly #running = new Map<string, Running>();
-  readonly #listeners = new Map<string, Set<(event: HarnessEvent) => void>>();
+  readonly #listeners = new Map<string, Set<(event: HarnessEvent | "deleted") => void>>();
   #closing = false;
 
   constructor(options: EngineOptions) {
     this.#options = options;
     this.#limits = { ...defaults, ...options.limits };
+    this.tools = options.tools ?? ["mcp"];
     this.#harnesses = new Map(options.harnesses.map((harness) => [harness.id, harness]));
     this.models = (options.models ?? defaultModels).filter((model) =>
       this.#harnesses.has(model.harness),
@@ -126,6 +132,7 @@ export class Engine {
     owner: string,
     settings: Partial<ConversationSettings> & { title?: string } = {},
   ): Promise<Conversation> {
+    this.#checkTools(settings.tools);
     const now = new Date().toISOString();
     const conversation: Conversation = {
       id: crypto.randomUUID(),
@@ -159,6 +166,7 @@ export class Engine {
     change: Partial<ConversationSettings> & { title?: string },
   ): Promise<Conversation> {
     if (this.#turns.has(id)) throw busy();
+    this.#checkTools(change.tools);
     await this.getConversation(id);
     // What was allowed under the old settings may mean something else under the new ones.
     const allowed =
@@ -172,11 +180,21 @@ export class Engine {
   }
 
   async deleteConversation(id: string): Promise<void> {
-    await this.interrupt(id);
-    await this.#done.get(id);
-    await this.#close(id);
-    await this.#options.store.deleteConversation(id);
-    await this.#options.folders.remove(id);
+    if (this.#turns.has(id)) {
+      await this.interrupt(id);
+      await this.#done.get(id);
+    }
+    // Checked and reserved in one step, so that no message gets in between.
+    if (this.#turns.has(id)) throw busy();
+    this.#turns.set(id, "reserved");
+    try {
+      await this.#close(id);
+      await this.#options.store.deleteConversation(id);
+      for (const listener of this.#listeners.get(id) ?? []) listener("deleted");
+      await this.#options.folders.remove(id);
+    } finally {
+      this.#turns.delete(id);
+    }
   }
 
   /** Starts a turn and returns at once. Follow it with `events`. */
@@ -187,10 +205,12 @@ export class Engine {
     if (this.#turns.size >= this.#limits.sessions) {
       throw new HarnessError("limit", "All harness processes are busy. Try again shortly.");
     }
-    this.#turns.set(conversationId, "starting");
+    this.#turns.set(conversationId, "reserved");
     try {
       if (!message.text.trim()) throw new HarnessError("invalid", "The message is empty.");
       const conversation = await this.getConversation(conversationId);
+      // The operator may have turned the sandbox off since.
+      this.#checkTools(conversation.tools);
       const model = modelFor(message.model, this.models);
       const harness = this.#harnesses.get(model.harness);
       if (!harness) {
@@ -217,12 +237,12 @@ export class Engine {
       );
       this.#turns.set(conversationId, turn);
       const effort = effortFor(model, message.effort);
-      const done = this.#run(turn, harness, credential, message.text, model.id, effort).finally(
-        () => {
+      const done = this.#run(turn, harness, credential, message.text, model.id, effort)
+        .catch((error: unknown) => console.error("A turn's end could not be saved.", error))
+        .finally(() => {
           this.#turns.delete(conversationId);
           this.#done.delete(conversationId);
-        },
-      );
+        });
       this.#done.set(conversationId, done);
       return { turnId: turn.id };
     } catch (error) {
@@ -252,7 +272,8 @@ export class Engine {
 
   /**
    * The log after `after`, then everything new. Nothing is missed or repeated in between: items
-   * under way are sent once more as `item.started`, with their content so far.
+   * under way are sent once more as `item.started`, with their content so far. Ends when the
+   * conversation is deleted.
    */
   async *events(
     conversationId: string,
@@ -261,8 +282,10 @@ export class Engine {
   ): AsyncGenerator<HarnessEvent> {
     let queue: HarnessEvent[] = [];
     let wake = () => {};
-    const listen = (event: HarnessEvent) => {
-      queue.push(event);
+    let deleted = false;
+    const listen = (event: HarnessEvent | "deleted") => {
+      if (event === "deleted") deleted = true;
+      else queue.push(event);
       wake();
     };
     const onAbort = () => wake();
@@ -271,13 +294,15 @@ export class Engine {
     this.#listeners.set(conversationId, listeners.add(listen));
     try {
       const past = await this.#options.store.readLog(conversationId, after);
-      const seen = past.at(-1)?.seq ?? after;
       const turn = this.#turns.get(conversationId);
-      const open = turn instanceof Turn ? [...turn.open.values()] : [];
-      const missed = queue.filter((event) => isLogEvent(event) && event.seq > seen);
+      const log = [...past, ...queue.filter(isLogEvent)];
+      const completed = new Set(
+        log.flatMap((event) => (event.type === "item.completed" ? [event.item.id] : [])),
+      );
+      const open =
+        turn instanceof Turn ? [...turn.open.values()].filter(({ id }) => !completed.has(id)) : [];
       queue = [
-        ...past,
-        ...missed,
+        ...log,
         ...(turn instanceof Turn
           ? open.map((item) => ({
               type: "item.started" as const,
@@ -287,11 +312,20 @@ export class Engine {
             }))
           : []),
       ];
+      let seen = after;
       while (!signal?.aborted) {
         const batch = queue;
         queue = [];
-        for (const event of batch) yield event;
+        for (const event of batch) {
+          // An event can be read from the log just before it is published.
+          if (isLogEvent(event)) {
+            if (event.seq <= seen) continue;
+            seen = event.seq;
+          }
+          yield event;
+        }
         if (queue.length > 0 || signal?.aborted) continue;
+        if (deleted) return;
         await new Promise<void>((resolve) => {
           wake = resolve;
         });
@@ -404,10 +438,15 @@ export class Engine {
       });
     try {
       let resumed = wanted.resume !== undefined;
-      const session = await start(wanted.resume).catch((error: unknown) => {
+      const starting = start(wanted.resume).catch((error: unknown) => {
         if (!(error instanceof SessionLost)) throw error;
         resumed = false;
         return start(undefined);
+      });
+      const session = await Promise.race([starting, stopped(turn)]).catch((error: unknown) => {
+        // Nobody waits for it any more, should it still come.
+        starting.then((late) => late.close()).catch(() => {});
+        throw error;
       });
       const settled = JSON.stringify([harness.id, { ...wanted, resume: session.id }, turn.servers]);
       this.#running.set(conversation.id, { harness: harness.id, setup: settled, session, grant });
@@ -463,9 +502,26 @@ export class Engine {
     await running.session.close().catch(() => {});
   }
 
+  #checkTools(wanted: ToolAccess | undefined): void {
+    if (wanted && !this.tools.includes(wanted)) {
+      throw new HarnessError(
+        "forbidden",
+        `This server does not offer "${wanted}" tools. Its operator can turn them on.`,
+      );
+    }
+  }
+
   #publish(event: HarnessEvent): void {
     for (const listener of this.#listeners.get(event.conversationId) ?? []) listener(event);
   }
+}
+
+/** Rejects when the turn is stopped before its harness has started. */
+function stopped(turn: Turn): Promise<never> {
+  return new Promise((_, reject) => {
+    turn.onStop = () => reject(new TurnStopped("The turn was stopped."));
+    if (turn.stopReason) turn.onStop();
+  });
 }
 
 function busy(): HarnessError {

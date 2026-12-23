@@ -33,7 +33,10 @@ const grant = async () => {
 it("adds the real key and drops what the harness sent", async () => {
   const { model } = await grant();
   const sent = { authorization: "Bearer mine", "x-api-key": "mine", cookie: "c=1", "x-other": "1" };
-  const answer = await fetch(`${model}/v1/messages?beta=true`, { headers: sent });
+  const answer = await fetch(`${model}/v1/messages?beta=true`, {
+    method: "POST",
+    headers: sent,
+  });
   expect(await answer.text()).toBe("fine");
   expect(answer.headers.get("set-cookie")).toBeNull();
   const last = seen.at(-1);
@@ -48,6 +51,8 @@ it("lets nothing through but the paths a harness needs", async () => {
   const before = seen.length;
   const status = async (url: string) => (await fetch(url, { redirect: "manual" })).status;
   expect(await status(`${model}/v1/files`)).toBe(404);
+  expect(await status(`${model}/v1/messages/batches`)).toBe(404);
+  expect(await status(`${model}/v1/messages`)).toBe(404);
   expect(await status(`${model}/v1/messages/%2e%2e/%2e%2e/admin`)).toBe(404);
   expect(await status(`${office}/admin`)).toBe(404);
   expect(await status(model.replace("/model", "/mcp-other"))).toBe(404);
@@ -60,7 +65,7 @@ it("lets nothing through but the paths a harness needs", async () => {
 
 it("does not follow a redirect", async () => {
   const { model } = await grant();
-  expect((await fetch(`${model}/v1/messages/redirect`, { redirect: "manual" })).status).toBe(502);
+  expect((await fetch(`${model}/v1/models/redirect`, { redirect: "manual" })).status).toBe(502);
 });
 
 it.each([
@@ -85,4 +90,28 @@ it("refuses a public name that points inside", async () => {
   ]);
   const answer = await fetch(given.mcpServers[0]?.url ?? "");
   expect(answer.status).toBe(502);
+});
+
+it("survives a key that cannot be sent", async () => {
+  const { access } = await gateway.grant(
+    { type: "anthropic", apiKey: "sk-ant-\u2026xyz", baseUrl: `http://${host}` },
+    [],
+  );
+  if (access.type !== "api") throw new Error("Expected an address.");
+  expect((await fetch(`${access.baseUrl}/v1/models`)).status).toBe(502);
+  expect((await fetch(`${access.baseUrl}/v1/models`)).status).toBe(502);
+});
+
+it.each([
+  ["anthropic", "POST /v1/messages/count_tokens", 200],
+  ["openai", "POST /responses", 200],
+  ["openai", "GET /responses/resp_1", 404],
+  ["gemini", "POST /v1beta/models/gemini-x:streamGenerateContent?alt=sse", 200],
+  ["gemini", "GET /v1beta/cachedContents", 404],
+  ["gemini", "POST /v1beta/models/gemini-x:batchGenerateContent", 404],
+] as const)("%s: %s gives %i", async (type, request, status) => {
+  const { access } = await gateway.grant({ type, apiKey: "k", baseUrl: `http://${host}` }, []);
+  if (access.type !== "api") throw new Error("Expected an address.");
+  const [method, path] = request.split(" ");
+  expect((await fetch(access.baseUrl + path, { method })).status).toBe(status);
 });

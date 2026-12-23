@@ -396,6 +396,8 @@ function envFor(options: SessionOptions): Record<string, string> {
           ...modelEnv(access),
         }),
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+    // It would start replies of its own when one ends, and they would be taken for the next turn's.
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
     CLAUDE_CODE_MAX_RETRIES: "4",

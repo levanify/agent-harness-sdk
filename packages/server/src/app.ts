@@ -1,10 +1,4 @@
-import {
-  type Conversation,
-  type Engine,
-  HarnessError,
-  isLogEvent,
-  type ToolAccess,
-} from "@levanify/harness-core";
+import { type Conversation, type Engine, HarnessError, isLogEvent } from "@levanify/harness-core";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -19,8 +13,6 @@ export type AppOptions = {
   auth: ReturnType<typeof keyAuth>;
   /** Browser origins that may call this server. */
   origins?: readonly string[];
-  /** What conversations may use. `workspace` needs a sandbox when more than one person is served. */
-  tools?: readonly ToolAccess[];
   /** Rejects an address the gateway would not call, before it is saved. */
   checkUrl(url: string): void;
 };
@@ -52,7 +44,12 @@ const AnswerBody = z.discriminatedUnion("type", [
     answers: z.record(z.string().max(200), z.array(z.string().max(10_000)).max(20)),
   }),
 ]);
-const apiKey = z.string().trim().min(8).max(5_000);
+const apiKey = z
+  .string()
+  .trim()
+  .min(8)
+  .max(5_000)
+  .regex(/^[\x21-\x7e]+$/, "This key has a character that keys never have. Copy it again.");
 const Key = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("anthropic"), apiKey, baseUrl: z.url().optional() }),
   z.strictObject({ type: z.literal("openai"), apiKey, baseUrl: z.url().optional() }),
@@ -68,7 +65,7 @@ const Connection = z.strictObject({
       z
         .string()
         .max(10_000)
-        .regex(/^[^\r\n]*$/),
+        .regex(/^[\t\x20-\x7e]*$/, "A header has only plain letters, digits and signs."),
     )
     .optional(),
   trusted: z.boolean().optional(),
@@ -78,14 +75,7 @@ const Token = z.strictObject({
   seconds: z.int().min(60).max(86_400).default(3_600),
 });
 
-export function createApp({
-  engine,
-  vault,
-  auth,
-  origins = [],
-  tools = ["mcp"],
-  checkUrl,
-}: AppOptions) {
+export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOptions) {
   const app = new Hono<{ Variables: { caller: Caller; conversation: Conversation } }>();
 
   app.onError((error, c) => {
@@ -138,7 +128,7 @@ export function createApp({
     return c.json({ token: await auth.issue(user, seconds), user, expiresIn: seconds });
   });
 
-  app.get("/v1/models", async (c) => c.json({ models: engine.models, tools }));
+  app.get("/v1/models", async (c) => c.json({ models: engine.models, tools: engine.tools }));
 
   app.get("/v1/keys", (c) =>
     c.json({
@@ -192,13 +182,11 @@ export function createApp({
   );
   app.post("/v1/conversations", async (c) => {
     const settings = await read(c.req.raw, Settings);
-    checkTools(settings.tools);
     return c.json(shown(await engine.createConversation(c.get("caller").owner, settings)), 201);
   });
   app.get("/v1/conversations/:id", (c) => c.json(shown(c.get("conversation"))));
   app.patch("/v1/conversations/:id", async (c) => {
     const settings = await read(c.req.raw, Settings);
-    checkTools(settings.tools);
     return c.json(shown(await engine.updateConversation(c.get("conversation").id, settings)));
   });
   app.delete("/v1/conversations/:id", async (c) => {
@@ -245,15 +233,6 @@ export function createApp({
       }
     });
   });
-
-  function checkTools(wanted: ToolAccess | undefined): void {
-    if (wanted && !tools.includes(wanted)) {
-      throw new HarnessError(
-        "forbidden",
-        `This server does not offer "${wanted}" tools. Its operator can turn them on.`,
-      );
-    }
-  }
 
   return app;
 }

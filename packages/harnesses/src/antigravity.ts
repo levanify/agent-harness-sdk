@@ -49,6 +49,15 @@ export function antigravityHarness(options: AntigravityOptions = {}): Harness {
   };
 }
 
+const gone: TurnOutcome = {
+  result: {
+    status: "failed",
+    code: "harness",
+    message: "Antigravity stopped unexpectedly. Try again.",
+  },
+  usage: null,
+};
+
 class AntigravitySession implements HarnessSession {
   readonly id: string;
   readonly #socket: WebSocket;
@@ -109,19 +118,19 @@ class AntigravitySession implements HarnessSession {
     this.id = id;
     this.#socket = socket;
     this.#child = child;
-    socket.onmessage = ({ data }) => this.#hear(JSON.parse(String(data)));
-    socket.onclose = () =>
-      this.#end({
-        result: {
-          status: "failed",
-          code: "harness",
-          message: "Antigravity stopped unexpectedly. Try again.",
-        },
-        usage: null,
-      });
+    socket.onmessage = ({ data }) => {
+      try {
+        this.#hear(JSON.parse(String(data)));
+      } catch (error) {
+        console.error("Antigravity sent something unexpected.", error);
+        socket.close();
+      }
+    };
+    socket.onclose = () => this.#end(gone);
   }
 
   run(prompt: string, context: TurnContext): Promise<TurnOutcome> {
+    if (this.#socket.readyState !== WebSocket.OPEN) return Promise.resolve(gone);
     return new Promise((resolve) => {
       this.#stopping = false;
       const reader = new AntigravityReader(context, this.#spent);

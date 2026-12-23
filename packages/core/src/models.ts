@@ -27,7 +27,8 @@ export const defaultModels: readonly Model[] = [
 ];
 
 const families: readonly [RegExp, Model["harness"]][] = [
-  [/^claude-/, "claude"],
+  // Also as Amazon Bedrock writes it: `global.anthropic.claude-opus-5-6`.
+  [/^([a-z]+\.)?(anthropic\.)?claude-/, "claude"],
   [/^(gpt-|o\d|codex-)/, "codex"],
   [/^gemini-/, "antigravity"],
 ];

@@ -13,7 +13,7 @@ const SERVER_KEY = "server-key-".padEnd(40, "x");
 const model = "claude-opus-5-6";
 
 /** The whole server over real HTTP, with a scripted harness. */
-async function start(file: string) {
+async function start(file: string, masterKey = "m".repeat(40)) {
   const { harness, log } = fakeHarness("claude", async (prompt, turn) => {
     if (prompt.endsWith("ask")) {
       const request = {
@@ -29,7 +29,7 @@ async function start(file: string) {
     return completed;
   });
   const db = openDatabase(file);
-  const vault = createVault(db, "m".repeat(40));
+  const vault = createVault(db, masterKey);
   const gateway = await startGateway({ trustedHosts: ["localhost:4100"] });
   const engine = new Engine({
     harnesses: [harness],
@@ -163,6 +163,34 @@ describe("the server", () => {
       expect(bytes).not.toContain("sk-ant-secret");
       expect(bytes).not.toContain("office-secret");
     }
+  });
+
+  it("asks for a key again when the master key has changed", async () => {
+    await server.as("ann").putKey(key);
+    await server.as("ann").putKey({ type: "openai", apiKey: "sk-old-openai" });
+    await server.stop();
+    server = await start(join(folder, "harness.db"), "n".repeat(40));
+    const ann = server.as("ann");
+    expect(await ann.keys()).toEqual([]);
+    await ann.putKey(key);
+    expect(await ann.keys()).toMatchObject([{ type: "anthropic" }]);
+  });
+
+  it("refuses a key or header that cannot be sent", async () => {
+    const ann = server.as("ann");
+    const invalid = { code: "invalid" };
+    await expect(ann.putKey({ ...key, apiKey: "sk-ant-\u2026xyz" })).rejects.toMatchObject(invalid);
+    const connection = { url: "https://mcp.example.com", headers: { "x-key": "a\u2026" } };
+    await expect(ann.putConnection("x", connection)).rejects.toMatchObject(invalid);
+  });
+
+  it("ends the stream of a deleted conversation with an error", async () => {
+    const ann = server.as("ann");
+    const { id } = await ann.createConversation();
+    const stream = ann.events(id).next();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await ann.deleteConversation(id);
+    await expect(stream).rejects.toMatchObject({ status: 404 });
   });
 
   it("refuses addresses inside the network", async () => {

@@ -38,7 +38,7 @@ export class Turn implements TurnContext {
   #silence: ReturnType<typeof setTimeout> | undefined;
   #length: ReturnType<typeof setTimeout> | undefined;
   stopReason: StopReason | undefined;
-  /** Set once there is a session to interrupt. */
+  /** Whatever the turn waits for now: a harness that starts, or a session that runs. */
   onStop: () => void = () => {};
 
   readonly conversation: Conversation;

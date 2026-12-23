@@ -18,6 +18,7 @@ export class RpcError extends Error {
 export class RpcPeer {
   readonly #calls = new Map<number, { resolve(value: Json): void; reject(error: Error): void }>();
   #next = 1;
+  #over = false;
   readonly closed: Promise<void>;
   onNotification: (method: string, params: Json) => void = () => {};
   /** Its result is the reply; a throw becomes an error reply. */
@@ -29,13 +30,23 @@ export class RpcPeer {
   constructor(input: Readable, output: Writable) {
     this.#output = output;
     output.on("error", () => {});
-    this.closed = readLines(input, (line) => this.#receive(line)).then(() => {
+    this.closed = readLines(input, (line) => {
+      try {
+        this.#receive(line);
+      } catch (error) {
+        // What a process says must not end the server. It ends the process.
+        console.error("A harness sent something unexpected.", error);
+        input.destroy();
+      }
+    }).then(() => {
+      this.#over = true;
       for (const call of this.#calls.values()) call.reject(new Error("The harness process ended."));
       this.#calls.clear();
     });
   }
 
   call(method: string, params: unknown): Promise<Json> {
+    if (this.#over) return Promise.reject(new Error("The harness process ended."));
     const id = this.#next++;
     return new Promise((resolve, reject) => {
       this.#calls.set(id, { resolve, reject });
@@ -59,6 +70,7 @@ export class RpcPeer {
     } catch {
       return; // A stray log line.
     }
+    if (typeof message !== "object" || message === null) return;
     if (message.method !== undefined && message.id !== undefined) {
       this.onRequest(message.method, message.params).then(
         (result) => this.#send({ id: message.id, result }),

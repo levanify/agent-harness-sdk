@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Harness } from "@levanify/harness-core";
@@ -149,6 +150,16 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
       expect(ofType(events, "handoff")).toMatchObject([
         { handoff: { mode: "full", carriedItems: 2 } },
       ]);
+    });
+
+    it("fails at once when its process died in between, and then works again", async () => {
+      const on = await conversation();
+      await world.turn(on, id, "say marker-alive");
+      spawnSync("pkill", ["-KILL", "-P", String(process.pid)]);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const failed = await world.turn(on, id, "say hello");
+      expect(resultIn(failed)).toMatchObject({ status: "failed", code: "harness" });
+      expect(replyIn(await world.turn(on, id, "recall"))).toContain("marker-alive");
     });
 
     it("says when the key is wrong, and works again with the right one", async () => {

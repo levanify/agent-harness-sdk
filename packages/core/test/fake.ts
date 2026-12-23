@@ -47,8 +47,11 @@ export function fakeHarness(id: HarnessId, script: Script) {
   return { harness, log, sessions };
 }
 
-export function engineWith(harnesses: Harness[], limits: Partial<Limits> = {}) {
-  const store = memoryStore();
+export function engineWith(
+  harnesses: Harness[],
+  limits: Partial<Limits> = {},
+  store = memoryStore(),
+) {
   const keys: Partial<Record<HarnessId, Credential>> = {
     claude: { type: "anthropic", apiKey: "a" },
     codex: { type: "openai", apiKey: "b" },

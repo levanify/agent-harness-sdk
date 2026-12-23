@@ -9,7 +9,7 @@ import { readableToolLists } from "./tool-schemas.ts";
 type Upstream = {
   base: URL;
   headers: Record<string, string>;
-  /** Paths under `base` that a harness needs. Null for an MCP server, which has one address. */
+  /** `METHOD /path` under `base` that a turn needs. Null for an MCP server, which has one address. */
   paths: RegExp | null;
 };
 
@@ -37,9 +37,14 @@ export async function startGateway(options: GatewayOptions = {}): Promise<Runnin
     const [, token = "", name = "", rest = ""] =
       /^\/([^/]+)\/([^/?]+)(.*)$/.exec(request.url ?? "") ?? [];
     const upstream = grants.get(token)?.get(name);
-    const target = upstream && targetOf(upstream, rest);
+    const target = upstream && targetOf(upstream, request.method ?? "", rest);
     if (!target) return refuse(response, 404, "Not available through this gateway.");
-    forward(request, response, target, upstream, trusted.has(hostOf(target)));
+    try {
+      forward(request, response, target, upstream, trusted.has(hostOf(target)));
+    } catch {
+      // Node refuses some characters in a header, and a throw here would end the server.
+      refuse(response, 502, "The stored key or a header has a character that cannot be sent.");
+    }
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const address = server.address();
@@ -92,19 +97,21 @@ function upstreamFor(credential: Credential): Upstream | undefined {
       return {
         base: parseUrl(credential.baseUrl ?? "https://api.anthropic.com"),
         headers: { "x-api-key": credential.apiKey },
-        paths: /^\/v1\/(messages|models)(\/|$)/,
+        // Not the rest of the API: with a shared key, batches and files are other people's.
+        paths: /^(POST \/v1\/messages(\/count_tokens)?|GET \/v1\/models(\/[^/]+)?)$/,
       };
     case "openai":
       return {
         base: parseUrl(credential.baseUrl ?? "https://api.openai.com/v1"),
         headers: { authorization: `Bearer ${credential.apiKey}` },
-        paths: /^\/(responses|models)(\/|$)/,
+        paths: /^(POST \/responses(\/compact)?|GET \/models(\/[^/]+)?)$/,
       };
     case "gemini":
       return {
         base: parseUrl(credential.baseUrl ?? "https://generativelanguage.googleapis.com"),
         headers: { "x-goog-api-key": credential.apiKey },
-        paths: /^\/v1(alpha|beta)?\/(models|cachedContents)(\/|$)/,
+        paths:
+          /^(GET \/v1(alpha|beta)?\/models(\/[^/:]+)?|POST \/v1(alpha|beta)?\/(models\/[^/:]+:(streamG|g)enerateContent|models\/[^/:]+:countTokens|cachedContents)|(GET|PATCH|DELETE) \/v1(alpha|beta)?\/cachedContents\/[^/]+)$/,
       };
     case "bedrock":
       if (!/^[a-z]{2}(-[a-z]+)+-\d$/.test(credential.region)) {
@@ -113,7 +120,8 @@ function upstreamFor(credential: Credential): Upstream | undefined {
       return {
         base: new URL(`https://bedrock-runtime.${credential.region}.amazonaws.com`),
         headers: { authorization: `Bearer ${credential.apiKey}` },
-        paths: /^\/model\//,
+        // Turns only. Claude Code also tries out other models with `/invoke`, on the owner's bill.
+        paths: /^POST \/model\/[^/]+\/invoke-with-response-stream$/,
       };
     case "login":
       return undefined;
@@ -139,12 +147,12 @@ function checkUrl(url: URL, trusted: ReadonlySet<string>): void {
 }
 
 /** The address to call, or undefined if a harness has no business there. */
-function targetOf({ base, paths }: Upstream, rest: string): URL | undefined {
+function targetOf({ base, paths }: Upstream, method: string, rest: string): URL | undefined {
   if (!paths) return rest === "" || rest === "/" ? base : undefined;
   const prefix = base.pathname.replace(/\/$/, "");
   const url = new URL(base.origin + prefix + rest);
-  if (!url.pathname.startsWith(prefix) || !paths.test(url.pathname.slice(prefix.length)))
-    return undefined;
+  if (!url.pathname.startsWith(prefix)) return undefined;
+  if (!paths.test(`${method} ${url.pathname.slice(prefix.length)}`)) return undefined;
   return url;
 }
 

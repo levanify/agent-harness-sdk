@@ -41,6 +41,7 @@ export async function setup(harnesses: Harness[], trustedHosts: string[] = []) {
       harnesses,
       store,
       gateway,
+      tools: ["mcp", "workspace"],
       folders: localFolders(root),
       mcpServers: async ({ id }) => connected.get(id) ?? [],
       credential: async (harness): Promise<Credential> =>

@@ -73,6 +73,7 @@ export async function createHarnessServer(options: ServerOptions) {
       return login && accepts.includes("login") ? { type: "login" } : undefined;
     },
     mcpServers: async ({ owner }) => vault.connections(owner),
+    tools: sandbox || options.unsafeWorkspaceTools ? ["mcp", "workspace"] : ["mcp"],
     ...(options.models && { models: options.models }),
     ...(options.limits && { limits: options.limits }),
   });
@@ -83,7 +84,6 @@ export async function createHarnessServer(options: ServerOptions) {
     vault,
     auth: keyAuth(options.serverKey),
     origins: options.origins ?? [],
-    tools: sandbox || options.unsafeWorkspaceTools ? ["mcp", "workspace"] : ["mcp"],
     checkUrl: gateway.check,
   });
   return {

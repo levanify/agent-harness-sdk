@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyEvent, emptyView, type HarnessEvent } from "../src/index.ts";
+import { applyEvent, emptyView, type HarnessEvent, memoryStore } from "../src/index.ts";
 import { completed, engineWith, fakeHarness, say, until } from "./fake.ts";
 
 const claude = { model: "claude-opus-5-6" };
@@ -162,7 +162,7 @@ describe("approvals", () => {
     expect(await requests("ls")).toBe(1);
     expect(await requests("ls")).toBe(0);
     expect(await requests("rm")).toBe(1);
-    await engine.updateConversation(id, { tools: "workspace" });
+    await engine.updateConversation(id, { connections: [] });
     expect(await requests("ls")).toBe(1);
   });
 
@@ -310,3 +310,82 @@ async function until0(engine: Parameters<typeof until>[0], id: string): Promise<
   for await (const event of engine.events(id, 0, stop)) events.push(event);
   return events;
 }
+
+describe("when things go wrong at a bad moment", () => {
+  it("does not let a message in while the conversation is being deleted", async () => {
+    let release = () => {};
+    const { harness } = echo();
+    const { engine } = engineWith([
+      {
+        ...harness,
+        async start(options) {
+          const session = await harness.start(options);
+          const close = () => new Promise<void>((resolve) => (release = resolve));
+          return { id: session.id, run: session.run, interrupt: session.interrupt, close };
+        },
+      },
+    ]);
+    const { id } = await engine.createConversation("me");
+    await engine.send(id, { ...claude, text: "hi" });
+    await engine.idle(id);
+    const deleted = engine.deleteConversation(id);
+    await vi.waitFor(async () => {
+      await expect(engine.send(id, { ...claude, text: "late" })).rejects.toThrow(/running/);
+    });
+    release();
+    await deleted;
+    await expect(engine.send(id, { ...claude, text: "later" })).rejects.toThrow(/no such/);
+  });
+
+  it("can stop, and use again, a conversation whose harness never starts", async () => {
+    const { harness } = echo();
+    let stuck = true;
+    const { engine } = engineWith([
+      { ...harness, start: (options) => (stuck ? new Promise(() => {}) : harness.start(options)) },
+    ]);
+    const { id } = await engine.createConversation("me");
+    await engine.send(id, { ...claude, text: "hi" });
+    await engine.interrupt(id);
+    await engine.idle(id);
+    const events = await until(engine, id, "turn.ended");
+    expect(events.at(-1)).toMatchObject({ result: { status: "interrupted" } });
+    stuck = false;
+    await engine.send(id, { ...claude, text: "again" });
+    const next = await until(engine, id, "turn.ended", events.length);
+    expect(next.at(-1)).toMatchObject({ result: { status: "completed" } });
+  });
+
+  it("repeats nothing for someone who joins while a slow store is writing", async () => {
+    const store = memoryStore();
+    const append = store.append.bind(store);
+    store.append = async (...event) => {
+      const stored = await append(...event);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return stored;
+    };
+    const { harness } = fakeHarness("claude", async (_, turn) => {
+      for (let index = 0; index < 10; index++) say(turn, `part ${index}`);
+      return completed;
+    });
+    const { engine } = engineWith([harness], {}, store);
+    const { id } = await engine.createConversation("me");
+    await engine.send(id, { ...claude, text: "hi" });
+    const joins = Array.from({ length: 15 }, async (_, index) => {
+      await new Promise((resolve) => setTimeout(resolve, index * 4));
+      return until(engine, id, "turn.ended");
+    });
+    for (const events of await Promise.all(joins)) {
+      const seqs = events.flatMap((event) => ("seq" in event ? [event.seq] : []));
+      expect(seqs).toEqual(seqs.map((_, index) => index + 1));
+      const view = events.reduce(applyEvent, emptyView);
+      expect(view.turns[0]?.items.every(({ status }) => status === "completed")).toBe(true);
+    }
+  });
+
+  it("does not run an old workspace conversation once the operator took the sandbox away", async () => {
+    const { engine, store } = engineWith([echo().harness]);
+    const { id } = await engine.createConversation("me");
+    await store.updateConversation(id, { tools: "workspace" });
+    await expect(engine.send(id, { ...claude, text: "hi" })).rejects.toThrow(/does not offer/);
+  });
+});

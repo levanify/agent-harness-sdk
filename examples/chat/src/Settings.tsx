@@ -10,7 +10,7 @@ const providers: Record<NewKey["type"], string> = {
 const presets = [
   { name: "office", label: "Office", url: "http://localhost:4100/mcp" },
   { name: "sites", label: "Sites", url: "http://localhost:8787/mcp" },
-  { name: "memory", label: "Memory", url: "http://localhost:4400/mcp" },
+  { name: "memory", label: "Memory", url: "http://127.0.0.1:7490/mcp" },
 ];
 
 export function Settings({ client, onClose }: { client: HarnessClient; onClose(): void }) {

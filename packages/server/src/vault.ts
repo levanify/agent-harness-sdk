@@ -25,17 +25,25 @@ export function createVault(db: DatabaseSync, masterKey: string) {
       "INSERT OR REPLACE INTO secrets (owner, kind, name, sealed) VALUES (?, ?, ?, ?)",
     ).run(owner, kind, name, Buffer.concat([iv, cipher.getAuthTag(), body]));
   };
+  const open = (owner: string, kind: Kind, name: string, sealed: Uint8Array): string => {
+    const bytes = Buffer.from(sealed);
+    const decipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12))
+      .setAAD(place(owner, kind, name))
+      .setAuthTag(bytes.subarray(12, 28));
+    return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8");
+  };
   const list = <T>(owner: string, kind: Kind): T[] =>
     db
       .prepare("SELECT name, sealed FROM secrets WHERE owner = ? AND kind = ? ORDER BY name")
       .all(owner, kind)
-      .map(({ name, sealed }) => {
-        const bytes = Buffer.from(sealed as Uint8Array);
-        const decipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12))
-          .setAAD(place(owner, kind, String(name)))
-          .setAuthTag(bytes.subarray(12, 28));
-        const text = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]);
-        return JSON.parse(text.toString("utf8")) as T;
+      .flatMap(({ name, sealed }) => {
+        try {
+          return [JSON.parse(open(owner, kind, String(name), sealed as Uint8Array)) as T];
+        } catch {
+          // Sealed under another master key. Its owner can enter it again.
+          console.error(`A stored ${kind} cannot be read with this HARNESS_MASTER_KEY.`);
+          return [];
+        }
       });
   const remove = (owner: string, kind: Kind, name: string) =>
     db
