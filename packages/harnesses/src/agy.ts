@@ -12,6 +12,7 @@ import {
   type TurnOutcome,
   type Usage,
 } from "@levanify/harness-core";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { failureFrom } from "./antigravity.ts";
 import { RpcError, RpcPeer } from "./json-rpc.ts";
 import { baseEnv, endGroup, loginEnv, spawnGroup } from "./process.ts";
@@ -63,10 +64,13 @@ class AgySession implements HarnessSession {
       join(settings, "settings.json"),
       JSON.stringify(access.type === "api" ? { modelProvider: "gemini" } : {}),
     );
+    const described = await Promise.all(
+      servers.map(async (server) => ({ ...server, tools: await eager(server.url) })),
+    );
     // Rules in its settings do not keep it from its shell; an agent with a list of tools does. It
-    // reads the schemas of MCP tools as files. Reading elsewhere needs permission, refused below.
+    // must have `read_file` for what it writes down itself. The rest needs permission, refused below.
     const restricted = options.tools === "mcp";
-    await writeFile(join(agents, "chat.md"), agentFile(servers));
+    await writeFile(join(agents, "chat.md"), agentFile(described));
 
     const child = spawnGroup(
       command,
@@ -227,6 +231,9 @@ class AgySession implements HarnessSession {
   }
 }
 
+/** Where it keeps the descriptions of MCP tools, inside the folder that we give it. */
+const OWN_NOTES = "/agy/antigravity-cli/mcp/";
+
 /** Translates one turn. */
 class AgyReader {
   readonly #context: TurnContext;
@@ -301,6 +308,8 @@ class AgyReader {
     let item = this.#tools.get(id);
     if (!item) {
       item = this.toolFrom(update);
+      // It looks up how to call an MCP tool in files that it wrote itself. Nobody asked for that.
+      if (item.name === "read_file" && String(update.rawInput?.Path).includes(OWN_NOTES)) return;
       this.#tools.set(id, item);
       this.#context.start(item);
     }
@@ -360,8 +369,31 @@ function usageOf(usage: Json): Usage | null {
   };
 }
 
-/** YAML that is also JSON, so that nothing in a name or address needs care. */
-function agentFile(servers: { name: string; url: string }[]): string {
+type Eager = Record<string, { eager: true }>;
+
+/**
+ * Every tool of a server, marked to be offered as a tool of its own. Otherwise the model has one tool
+ * to call all others with, whose arguments nothing describes, and Gemini then leaves out large ones.
+ */
+async function eager(url: string): Promise<Eager> {
+  const client = new Client({ name: "agent-harness-sdk", version: "0.1.0" });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(url)), { timeout: 10_000 });
+    const { tools } = await client.listTools(undefined, { timeout: 10_000 });
+    return Object.fromEntries(tools.map(({ name }) => [name, { eager: true }]));
+  } catch {
+    // Antigravity asks the server again itself, and carries on without one that does not answer.
+    return {};
+  } finally {
+    await client.close();
+  }
+}
+
+/**
+ * YAML that is also JSON, so that nothing in a name or address needs care. It must be exactly right:
+ * with one unknown shape in it, agy ignores the whole file and offers all of its own tools.
+ */
+function agentFile(servers: { name: string; url: string; tools: Eager }[]): string {
   return `---
 name: chat
 description: Talks with a person and uses the connected servers.

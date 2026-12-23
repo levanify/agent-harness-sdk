@@ -14,7 +14,7 @@ import type {
 } from "./contracts.ts";
 import { isLogEvent } from "./contracts.ts";
 import { HarnessError } from "./errors.ts";
-import { buildHandoff, withHandoff } from "./handoff.ts";
+import { buildHandoff, promptText } from "./handoff.ts";
 import { defaultModels, effortFor, modelFor } from "./models.ts";
 import {
   type Binding,
@@ -73,6 +73,8 @@ export type Message = {
   /** May be empty when there are images. */
   text: string;
   images?: readonly Image[];
+  /** For the model only, such as what the user has selected or what a memory found. */
+  context?: string;
   model: string;
   effort?: Effort;
 };
@@ -247,8 +249,7 @@ export class Engine {
       );
       this.#turns.set(conversationId, turn);
       const effort = effortFor(model, message.effort);
-      const prompt = { text: message.text, images: message.images ?? [] };
-      const done = this.#run(turn, harness, credential, prompt, model.id, effort)
+      const done = this.#run(turn, harness, credential, message, model.id, effort)
         .catch((error: unknown) => console.error("A turn's end could not be saved.", error))
         .finally(() => {
           this.#turns.delete(conversationId);
@@ -366,7 +367,7 @@ export class Engine {
     turn: Turn,
     harness: Harness,
     credential: Credential,
-    { text, images }: Prompt,
+    { text, images = [], context }: Message,
     model: string,
     effort: Effort | undefined,
   ): Promise<void> {
@@ -384,7 +385,10 @@ export class Engine {
         await store.putImage(conversation.id, (refs[index] as ImageRef).id, image);
       const id = crypto.randomUUID();
       const item = { type: "message", id, role: "user", text } as const;
-      turn.complete({ ...item, ...(refs.length > 0 && { images: refs }) }, "completed");
+      turn.complete(
+        { ...item, ...(refs.length > 0 && { images: refs }), ...(context && { context }) },
+        "completed",
+      );
       await store.updateConversation(conversation.id, {
         updatedAt: new Date().toISOString(),
         ...(!conversation.title && { title: titleFrom(text) || "Image" }),
@@ -411,7 +415,7 @@ export class Engine {
           (carried?.images ?? []).map(({ id }) => this.image(conversation.id, id)),
         );
         const settled = await this.#drive(turn, session, {
-          text: withHandoff(carried?.text, text),
+          text: promptText({ handoff: carried?.text, context, text }),
           images: [...before, ...images],
         });
         outcome = settled ?? { result: { status: "interrupted" }, usage: null };

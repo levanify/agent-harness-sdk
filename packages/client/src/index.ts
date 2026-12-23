@@ -41,7 +41,14 @@ export class HarnessClientError extends Error {
   }
 }
 
-export type NewMessage = { text: string; images?: Image[]; model: string; effort?: Effort };
+export type NewMessage = {
+  text: string;
+  images?: Image[];
+  /** For the model only, such as what the user has selected or what a memory found. */
+  context?: string;
+  model: string;
+  effort?: Effort;
+};
 
 export function createHarnessClient(options: ClientOptions) {
   const base = options.baseUrl.replace(/\/$/, "");

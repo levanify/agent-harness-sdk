@@ -2,6 +2,7 @@ import type { Handoff, HarnessId, ImageRef, Item, ItemStatus, LogEvent } from ".
 
 const TAG = "earlier_conversation";
 const TOOL_CHARS = 2_000;
+const CONTEXT = "Added by the app, not written by the user:";
 /** The newest ones. Every image costs about as much as a page of text. */
 const MAX_IMAGES = 10;
 
@@ -74,8 +75,13 @@ export function buildHandoff(
   };
 }
 
-export function withHandoff(context: string | undefined, message: string): string {
-  return context ? `${context}\n\nThe user's new message:\n${message}` : message;
+/** What the model reads for a new message: what it missed, what the app adds, what the user wrote. */
+export function promptText(message: { handoff?: string; context?: string; text: string }): string {
+  const { handoff, context, text } = message;
+  const added = context && `${CONTEXT}\n${context}`;
+  const before = [handoff, added].filter(Boolean);
+  if (before.length === 0) return text;
+  return [...before, `The user's new message:\n${text}`].join("\n\n");
 }
 
 function entriesIn(events: readonly LogEvent[]): Entry[] {
@@ -104,7 +110,12 @@ function render({ item, status }: Entry, maxChars: number): { text: string; shor
   }
   if (item.type === "reasoning") throw new Error("Reasoning is never handed over.");
   const { text, shortened } = shorten(item.text, Math.floor(maxChars / 4));
-  return { text: escapeTag(`[${item.role}${mark}]\n${text}`), shortened };
+  const context = shorten(item.context ?? "", TOOL_CHARS);
+  const added = context.text && `\n\n${CONTEXT}\n${context.text}`;
+  return {
+    text: escapeTag(`[${item.role}${mark}]\n${text}${added}`),
+    shortened: shortened || context.shortened,
+  };
 }
 
 const imagesOf = (item: Item): ImageRef[] => (item.type === "message" ? (item.images ?? []) : []);

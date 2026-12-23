@@ -11,9 +11,6 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.12
         version: 2.6.12
-      '@modelcontextprotocol/client':
-        specifier: 2.6.0
-        version: 2.6.0
       '@modelcontextprotocol/server':
         specifier: 2.6.0
         version: 2.6.0
@@ -88,6 +85,9 @@ importers:
       '@levanify/harness-core':
         specifier: workspace:*
         version: link:../core
+      '@modelcontextprotocol/client':
+        specifier: 2.6.0
+        version: 2.6.0
       '@openai/codex':
         specifier: 0.180.0
         version: 0.180.0

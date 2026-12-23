@@ -72,6 +72,8 @@ await client.send(id, { model: "gemini-4-hydrogen", text: "Make it cheaper." });
 
 Messages can have images: `images: [await imageFrom(file)]`. The next model sees them too, when the user switches.
 
+`context` is for the model only: what the user has selected in your app, or what a memory service found. It stays apart from the user's words, in the stream and in what the next model is told.
+
 The stream picks up where it was after a lost connection or a reload. The [example chat](examples/chat/src) is a complete client in about 700 lines.
 
 To run it inside your own Node server, use `createHarnessServer` from `@levanify/harness-server`, or `Engine` from `@levanify/harness-core` with your own storage. The packages are not on npm yet. `pnpm build` and `pnpm pack` in each package make files you can install.

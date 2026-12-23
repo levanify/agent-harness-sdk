@@ -9,6 +9,8 @@ type Reply =
   | { say: string; delayMs?: number }
   | { server: string; mcp: string; input: Json }
   | { shell: string }
+  /** Gemini only. */
+  | { read: string }
   | { ask: { question: string; options: string[] } };
 
 /**
@@ -70,7 +72,7 @@ export async function startMockModel(key: string) {
   };
 }
 
-const command = /^(say|mcp|shell|ask|slow|recall|look)\b ?(.*)$/;
+const command = /^(say|mcp|shell|read|ask|slow|recall|look)\b ?(.*)$/;
 
 function replyTo(entries: Entry[], raw: string): Reply {
   const at = entries.findLastIndex(
@@ -88,6 +90,8 @@ function replyTo(entries: Entry[], raw: string): Reply {
     }
     case "shell":
       return { shell: rest };
+    case "read":
+      return { read: rest };
     case "ask":
       return { ask: { question: "Which color?", options: ["Red", "Blue"] } };
     case "look": {
@@ -328,10 +332,12 @@ const gemini: Provider = {
               }
           : "shell" in reply
             ? { name: "run_command", args: { CommandLine: reply.shell, WaitMsBeforeAsync: 5000 } }
-            : {
-                name: "ask_question",
-                args: { questions: [{ ...reply.ask, is_multi_select: false }] },
-              };
+            : "read" in reply
+              ? { name: "read_file", args: { Path: reply.read } }
+              : {
+                  name: "ask_question",
+                  args: { questions: [{ ...reply.ask, is_multi_select: false }] },
+                };
       // Antigravity adds these to the arguments of some tools, and refuses them on the others.
       const tool = offered.find(({ name }) => name === call.name);
       const known = (tool?.parametersJsonSchema ?? tool?.parameters)?.properties ?? {};

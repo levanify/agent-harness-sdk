@@ -62,6 +62,8 @@ export type MessageItem = {
   role: "user" | "assistant";
   text: string;
   images?: ImageRef[];
+  /** What the app added for the model, such as what the user has selected. Not their words. */
+  context?: string;
 };
 export type ReasoningItem = { type: "reasoning"; id: string; text: string };
 export type ToolItem = {

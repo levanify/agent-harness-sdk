@@ -207,6 +207,26 @@ describe("switching", () => {
     expect(a.log.prompts[2]).not.toContain("echo one");
   });
 
+  it("tells the model what the app adds, apart from the user's words, also after a switch", async () => {
+    const one = echo();
+    const two = fakeHarness("codex", async () => completed);
+    const { engine } = engineWith([one.harness, two.harness]);
+    const { id } = await engine.createConversation("me");
+    await engine.send(id, { ...claude, text: "make it bold", context: "Selected: B2" });
+    const events = await until(engine, id, "turn.ended");
+    expect(one.log.prompts[0]).toMatch(
+      /not written by the user:\nSelected: B2[\s\S]*\nmake it bold$/,
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        item: expect.objectContaining({ text: "make it bold", context: "Selected: B2" }),
+      }),
+    );
+    await engine.send(id, { ...codex, text: "and now?" });
+    await engine.idle(id);
+    expect(two.log.prompts[0]).toMatch(/make it bold[\s\S]*Selected: B2[\s\S]*and now\?$/);
+  });
+
   it("starts a fresh session with everything when the key, instructions or session change", async () => {
     const a = echo();
     const { engine, keys } = engineWith([a.harness]);

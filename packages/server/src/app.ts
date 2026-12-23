@@ -42,6 +42,7 @@ const ImageBody = z
 const Message = z.strictObject({
   text: z.string().max(500_000),
   images: z.array(ImageBody).max(MAX_IMAGES).optional(),
+  context: z.string().max(100_000).optional(),
   model: text(200),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
 });
