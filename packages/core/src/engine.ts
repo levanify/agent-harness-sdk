@@ -355,7 +355,7 @@ export class Engine {
         if (settled) seen = { sessionId: session.id, fingerprint };
       }
     } catch (error) {
-      outcome = { result: failure(error), usage: null };
+      outcome = { result: stopResult(turn) ?? failure(error), usage: null };
     }
 
     const result = stopResult(turn) ?? outcome.result;

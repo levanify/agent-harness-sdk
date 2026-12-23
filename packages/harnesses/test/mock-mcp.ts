@@ -2,6 +2,8 @@ import http from "node:http";
 
 /** A remote MCP server with one tool, `add`, that wants a bearer token. */
 export async function startMockMcp(token: string) {
+  /** More tools to list. Calling one answers with its arguments. */
+  const extra: { name: string; description: string; inputSchema: object }[] = [];
   const calls: { name: string; authorization: string | undefined }[] = [];
   const server = http.createServer(async (request, response) => {
     const chunks: Buffer[] = [];
@@ -26,12 +28,12 @@ export async function startMockMcp(token: string) {
         properties: { a: number, b: number },
         required: ["a", "b"],
       };
-      result = { tools: [{ name: "add", description: "Adds two numbers", inputSchema }] };
+      result = { tools: [{ name: "add", description: "Adds two numbers", inputSchema }, ...extra] };
     } else if (method === "tools/call") {
       calls.push({ name: params.name, authorization });
-      result = {
-        content: [{ type: "text", text: `sum=${params.arguments.a + params.arguments.b}` }],
-      };
+      const { a, b } = params.arguments;
+      const text = params.name === "add" ? `sum=${a + b}` : JSON.stringify(params.arguments);
+      result = { content: [{ type: "text", text }] };
     }
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
@@ -42,6 +44,7 @@ export async function startMockMcp(token: string) {
     host: `127.0.0.1:${port}`,
     url: `http://127.0.0.1:${port}/mcp`,
     calls,
+    extra,
     close: () => {
       server.closeAllConnections();
       server.close();

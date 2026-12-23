@@ -2,12 +2,14 @@ import { lookup as resolve } from "node:dns";
 import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
+import { pipeline } from "node:stream";
 import { type Credential, type Gateway, HarnessError } from "@levanify/harness-core";
+import { readableToolLists } from "./tool-schemas.ts";
 
 type Upstream = {
   base: URL;
   headers: Record<string, string>;
-  /** Paths under `base` that a harness needs. Null for a server with one fixed address. */
+  /** Paths under `base` that a harness needs. Null for an MCP server, which has one address. */
   paths: RegExp | null;
 };
 
@@ -16,7 +18,12 @@ export type GatewayOptions = {
   trustedHosts?: readonly string[];
 };
 
-export type RunningGateway = Gateway & { port: number; close(): Promise<void> };
+export type RunningGateway = Gateway & {
+  port: number;
+  /** Throws when a user may not have this server call that address. */
+  check(url: string): void;
+  close(): Promise<void>;
+};
 
 /**
  * Stands between every harness and the outside. A harness gets addresses with a throwaway token;
@@ -32,7 +39,7 @@ export async function startGateway(options: GatewayOptions = {}): Promise<Runnin
     const upstream = grants.get(token)?.get(name);
     const target = upstream && targetOf(upstream, rest);
     if (!target) return refuse(response, 404, "Not available through this gateway.");
-    forward(request, response, target, upstream.headers, trusted.has(hostOf(target)));
+    forward(request, response, target, upstream, trusted.has(hostOf(target)));
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const address = server.address();
@@ -41,6 +48,7 @@ export async function startGateway(options: GatewayOptions = {}): Promise<Runnin
 
   return {
     port,
+    check: (url) => checkUrl(parseUrl(url), trusted),
     async grant(credential, servers) {
       const token = crypto.randomUUID();
       const upstreams = new Map<string, Upstream>();
@@ -158,7 +166,7 @@ function forward(
   request: http.IncomingMessage,
   response: http.ServerResponse,
   target: URL,
-  secrets: Record<string, string>,
+  { headers: secrets, paths }: Upstream,
   trusted: boolean,
 ): void {
   const headers: http.OutgoingHttpHeaders = {};
@@ -166,6 +174,9 @@ function forward(
     if (!hopByHop.has(name) && !credentials.has(name)) headers[name] = value;
   }
   for (const [name, value] of Object.entries(secrets)) headers[name.toLowerCase()] = value;
+  const isMcp = paths === null;
+  // Its tool lists are read on the way back.
+  if (isMcp) headers["accept-encoding"] = "identity";
 
   const outgoing = (target.protocol === "https:" ? https : http).request(
     target,
@@ -180,9 +191,15 @@ function forward(
       const answer = Object.entries(incoming.headers).filter(
         ([name]) => !hopByHop.has(name) && name !== "set-cookie",
       );
-      response.writeHead(status, Object.fromEntries(answer));
-      incoming.pipe(response);
-      incoming.on("error", () => response.destroy());
+      const rewriter = isMcp ? readableToolLists(incoming.headers["content-type"]) : undefined;
+      response.writeHead(
+        status,
+        Object.fromEntries(answer.filter(([name]) => !rewriter || name !== "content-length")),
+      );
+      const parts = rewriter ? [incoming, rewriter, response] : [incoming, response];
+      pipeline(parts, (error) => {
+        if (error) response.destroy();
+      });
     },
   );
   outgoing.on("error", () => {

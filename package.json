@@ -9,10 +9,14 @@
   },
   "scripts": {
     "install-antigravity": "node packages/harnesses/src/install-antigravity.ts",
+    "build-sandbox": "docker build -f sandbox/Dockerfile -t agent-harness-sandbox .",
+    "start": "node --env-file-if-exists=.env packages/server/src/main.ts",
+    "chat": "pnpm --filter @levanify/harness-example-chat dev",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:sandbox": "HARNESS_TEST_SANDBOX=1 vitest run packages/harnesses/test/sandbox"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

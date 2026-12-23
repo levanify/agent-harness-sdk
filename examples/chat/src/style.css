@@ -1,0 +1,463 @@
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#e9edf1, #18212b);
+  --sheet: light-dark(#f8fafb, #202b37);
+  --ink: light-dark(#1a2733, #e6ecf1);
+  --soft: light-dark(#556472, #9fb0bf);
+  --edge: light-dark(#c9d2da, #384757);
+  --claude: light-dark(#94386d, #e08bbd);
+  --codex: light-dark(#1b7550, #62c79a);
+  --antigravity: light-dark(#2458cf, #8fb0ff);
+  --bad: light-dark(#a92c1f, #ff9c8f);
+  --cord: var(--edge);
+  font:
+    400 1rem / 1.55 "Schibsted Grotesk Variable",
+    sans-serif;
+  color: var(--ink);
+  background: var(--ground);
+}
+[data-harness="claude"] {
+  --cord: var(--claude);
+}
+[data-harness="codex"] {
+  --cord: var(--codex);
+}
+[data-harness="antigravity"] {
+  --cord: var(--antigravity);
+}
+[data-from="claude"] {
+  --before: var(--claude);
+}
+[data-from="codex"] {
+  --before: var(--codex);
+}
+[data-from="antigravity"] {
+  --before: var(--antigravity);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+ul,
+ol {
+  list-style: none;
+  padding: 0;
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button,
+select,
+input:not([type="checkbox"], [type="radio"]) {
+  min-height: 2.25rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--sheet);
+}
+button {
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.main {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--ground);
+}
+button.plain {
+  background: none;
+  border-color: transparent;
+  color: var(--soft);
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  font-weight: 650;
+}
+small {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--soft);
+}
+pre {
+  font:
+    0.82rem / 1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 18rem;
+  overflow: auto;
+}
+
+.app {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  height: 100dvh;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 1rem 0.75rem;
+}
+.side ul {
+  flex: 1;
+  overflow: auto;
+}
+.side a {
+  display: block;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side a:hover {
+  background: color-mix(in srgb, var(--sheet) 60%, transparent);
+}
+.side a[aria-current] {
+  background: var(--sheet);
+  font-weight: 600;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--sheet);
+}
+main > header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 2rem;
+}
+main > header h1 {
+  flex: 1;
+  font-size: 1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+main > header label {
+  color: var(--soft);
+  white-space: nowrap;
+}
+
+/* The cord: one line through the conversation, in the colour of whoever carries it. */
+.thread {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 2rem;
+}
+.thread ol {
+  max-width: 46rem;
+}
+.turn {
+  position: relative;
+  padding: 1.5rem 0 1.5rem 2.25rem;
+  display: grid;
+  gap: 0.75rem;
+}
+.turn::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0.5rem;
+  width: 4px;
+  background: var(--cord);
+}
+.turn:first-child::before {
+  top: 2.1rem;
+  border-radius: 4px 4px 0 0;
+}
+.turn[data-from]::before {
+  background: linear-gradient(var(--before) 1.6rem, var(--cord) 1.6rem);
+}
+.turn[data-from]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.95rem;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 4px solid var(--cord);
+  background: var(--before);
+}
+.asked {
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ran {
+  font-size: 0.9rem;
+  color: var(--soft);
+}
+.ran b {
+  font-weight: 600;
+  color: var(--cord);
+}
+.told {
+  display: block;
+}
+.said {
+  display: grid;
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.said :is(ul, ol) {
+  list-style: revert;
+  padding-left: 1.4rem;
+}
+.said a {
+  color: var(--cord);
+}
+.said table {
+  border-collapse: collapse;
+}
+.said :is(td, th) {
+  border-bottom: 1px solid var(--edge);
+  padding: 0.3rem 0.8rem 0.3rem 0;
+  text-align: left;
+}
+.said pre,
+.step pre,
+.ask pre {
+  padding: 0.6rem 0.8rem;
+  border-radius: 4px;
+  background: var(--ground);
+}
+.step summary {
+  cursor: pointer;
+  color: var(--soft);
+}
+.step summary span {
+  margin-left: 0.6rem;
+}
+.step[data-status="failed"] summary span {
+  color: var(--bad);
+}
+.step pre {
+  margin-top: 0.4rem;
+}
+.note {
+  color: var(--soft);
+}
+.failed {
+  color: var(--bad);
+}
+.working {
+  animation: breathe 1.6s ease-in-out infinite alternate;
+}
+@keyframes breathe {
+  to {
+    opacity: 0.4;
+  }
+}
+.ask {
+  border: 2px solid var(--cord);
+  border-radius: 8px;
+  padding: 0.75rem 1rem 1rem;
+  min-width: 0;
+}
+.ask legend {
+  font-weight: 600;
+  padding: 0 0.3rem;
+}
+.ask pre {
+  margin-bottom: 0.75rem;
+}
+.ask > button {
+  margin-right: 0.5rem;
+}
+.ask > fieldset {
+  border: 0;
+  padding: 0 0 0.75rem;
+  display: grid;
+  gap: 0.4rem;
+}
+.ask fieldset legend {
+  padding: 0 0 0.4rem;
+}
+.ask label {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+}
+
+.empty {
+  max-width: 34rem;
+  padding: 18vh 0 0 2.25rem;
+}
+.empty h2 {
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+  margin-bottom: 0.75rem;
+}
+.empty p {
+  color: var(--soft);
+}
+
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 2rem;
+  color: var(--bad);
+}
+
+.composer {
+  position: relative;
+  padding: 0 2rem 1.5rem 4.25rem;
+  max-width: 50rem;
+}
+.composer::before {
+  content: "";
+  position: absolute;
+  left: 2.5rem;
+  top: 0;
+  bottom: 2.5rem;
+  width: 1.75rem;
+  border: solid var(--cord);
+  border-width: 0 0 4px 4px;
+  border-bottom-left-radius: 14px;
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--ground);
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+.controls select {
+  border: 2px solid var(--cord);
+  font-weight: 600;
+}
+.next {
+  flex: 1;
+  font-size: 0.9rem;
+  color: var(--soft);
+}
+
+dialog {
+  width: min(38rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 3rem);
+  margin: auto;
+  padding: 1.25rem 1.5rem 1.5rem;
+  border: 0;
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--sheet);
+}
+dialog::backdrop {
+  background: rgb(15 25 35 / 0.45);
+}
+dialog > header,
+dialog li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+dialog .problem {
+  padding: 0.5rem 0;
+}
+dialog section {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+dialog section > p {
+  color: var(--soft);
+}
+dialog li {
+  padding: 0.3rem 0;
+  overflow-wrap: anywhere;
+}
+dialog form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+dialog form input:not([type="checkbox"]) {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.presets button {
+  margin-left: 0.3rem;
+}
+
+@media (max-width: 44rem) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .side {
+    flex-direction: row;
+    align-items: center;
+    padding: 0.5rem 0.75rem;
+  }
+  .side ul {
+    display: flex;
+  }
+  .side li {
+    max-width: 9rem;
+  }
+  .side button {
+    white-space: nowrap;
+  }
+  .thread {
+    padding: 0 1rem;
+  }
+  main > header,
+  .problem {
+    padding-inline: 1rem;
+  }
+  .composer {
+    padding: 0 1rem 1rem 3.25rem;
+  }
+  .composer::before {
+    left: 1.5rem;
+    bottom: 2rem;
+  }
+  .controls {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .working {
+    animation: none;
+  }
+}

@@ -15,6 +15,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "tsx": "4.23.16"
+    "@levanify/harness-client": "workspace:*"
   }
 }

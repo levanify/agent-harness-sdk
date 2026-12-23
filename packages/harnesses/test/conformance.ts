@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { KEY, MCP_TOKEN, ofType, replyIn, resultIn, setup, toolsIn } from "./setup.ts";
 
 /** What every harness must do the same. Runs the lab's real program against a scripted model. */
-export function conformance(harness: Harness) {
+export function conformance(harness: Harness, { workspace }: { workspace?: string } = {}) {
   const { id } = harness;
   describe(id, () => {
     let world: Awaited<ReturnType<typeof setup>>;
@@ -41,6 +41,16 @@ export function conformance(harness: Harness) {
       ]);
       expect(replyIn(events)).toContain("sum=5");
       expect(world.mcp.calls.at(-1)).toEqual({ name: "add", authorization: `Bearer ${MCP_TOKEN}` });
+    });
+
+    it("can use a server whose tools have schemas with several types", async () => {
+      const text = { type: ["string", "null"], maxLength: 9 };
+      const inputSchema = { type: "object", properties: { text, list: { items: text } } };
+      world.mcp.extra.push({ name: "echo", description: "Repeats", inputSchema });
+      const on = await conversation({ mcpServers: [{ ...world.probe, trusted: true }] });
+      const events = await world.turn(on, id, 'mcp echo {"text":"back"}');
+      world.mcp.extra.pop();
+      expect(toolsIn(events)).toMatchObject([{ name: "echo", output: '{"text":"back"}' }]);
     });
 
     it("does not run a tool the user declines, and lets the model go on", async () => {
@@ -91,7 +101,7 @@ export function conformance(harness: Harness) {
       expect(ofType(events, "request.opened")).toMatchObject([{ request: { kind: "command" } }]);
       const [tool] = toolsIn(events);
       expect(tool).toMatchObject({ kind: "command", status: "completed" });
-      expect(tool?.output).toContain(join(world.root, on, "workspace"));
+      expect(tool?.output).toContain(workspace ?? join(world.root, on, "workspace"));
       expect(tool?.output).not.toContain(KEY);
       expect(await readFile(join(world.root, on, "workspace", "made.txt"), "utf8")).toBe("hi\n");
 

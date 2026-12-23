@@ -28,11 +28,11 @@ export const modelOf: Record<HarnessId, string> = {
 };
 
 /** An engine with real harness programs, a scripted model and an MCP server. */
-export async function setup(harnesses: Harness[]) {
+export async function setup(harnesses: Harness[], trustedHosts: string[] = []) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "harness-")));
   const model = await startMockModel(KEY);
   const mcp = await startMockMcp(MCP_TOKEN);
-  const gateway = await startGateway({ trustedHosts: [model.host, mcp.host] });
+  const gateway = await startGateway({ trustedHosts: [model.host, mcp.host, ...trustedHosts] });
   const store = memoryStore();
   let apiKey = KEY;
   const connected = new Map<string, McpServer[]>();

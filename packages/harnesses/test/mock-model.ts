@@ -6,14 +6,14 @@ type Json = any;
 type Entry = { from: "user" | "tool" | "other"; text: string };
 type Reply =
   | { say: string; delayMs?: number }
-  | { mcp: string; input: Json }
+  | { server: string; mcp: string; input: Json }
   | { shell: string }
   | { ask: { question: string; options: string[] } };
 
 /**
  * Speaks the Anthropic, OpenAI and Gemini streaming protocols, so that the real harnesses can run
  * without an account. It does what the last line of the user's message says:
- * `say hello`, `mcp add {"a":1}`, `shell pwd`, `ask`, `slow`, or `recall` to list every
+ * `say hello`, `mcp add {"a":1}`, `mcp office/search {}`, `shell pwd`, `ask`, `slow`, or `recall` to list every
  * `marker-…` word it was sent.
  */
 export async function startMockModel(key: string) {
@@ -82,7 +82,8 @@ function replyTo(entries: Entry[], raw: string): Reply {
   switch (verb) {
     case "mcp": {
       const [name = "", ...input] = rest.split(" ");
-      return { mcp: name, input: JSON.parse(input.join(" ")) };
+      const [tool = "", server = "probe"] = name.split("/").reverse();
+      return { server, mcp: tool, input: JSON.parse(input.join(" ")) };
     }
     case "shell":
       return { shell: rest };
@@ -145,7 +146,7 @@ const anthropic: Provider = {
     const isText = "say" in reply;
     const tool =
       "mcp" in reply
-        ? { name: `mcp__probe__${reply.mcp}`, input: reply.input }
+        ? { name: `mcp__${reply.server}__${reply.mcp}`, input: reply.input }
         : "shell" in reply
           ? { name: "Bash", input: { command: reply.shell, description: "Run it" } }
           : "ask" in reply
@@ -229,7 +230,7 @@ const openai: Provider = {
       // Current models reach their tools through JavaScript.
       const call =
         "mcp" in reply
-          ? `mcp__probe__${reply.mcp}(${JSON.stringify(reply.input)})`
+          ? `mcp__${reply.server}__${reply.mcp}(${JSON.stringify(reply.input)})`
           : "shell" in reply
             ? `exec_command(${JSON.stringify({ cmd: reply.shell })})`
             : `message_user__request_user_input(${JSON.stringify({
@@ -305,7 +306,7 @@ const gemini: Provider = {
       const about = { toolSummary: "Test", toolAction: "Testing" };
       const functionCall =
         "mcp" in reply
-          ? { name: `mcp_probe_${reply.mcp}`, args: { ...reply.input, ...about } }
+          ? { name: `mcp_${reply.server}_${reply.mcp}`, args: { ...reply.input, ...about } }
           : "shell" in reply
             ? {
                 name: "run_command",
