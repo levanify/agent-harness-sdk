@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -25,7 +26,6 @@ import {
 } from "@levanify/harness-core";
 import { baseEnv, endGroup, loginEnv, spawnGroup } from "./process.ts";
 
-const PROJECT = "conversation";
 const ASK = "AskUserQuestion";
 
 export function claudeHarness(): Harness {
@@ -34,9 +34,7 @@ export function claudeHarness(): Harness {
     accepts: ["anthropic", "bedrock", "login"],
     async start(options) {
       const configDir = options.access.type === "login" ? join(homedir(), ".claude") : options.home;
-      const transcript = (id: string) =>
-        join(configDir, "projects", projectOf(options), `${id}.jsonl`);
-      if (options.resume && !existsSync(transcript(options.resume))) throw new SessionLost();
+      if (options.resume && !(await hasSession(configDir, options.resume))) throw new SessionLost();
       return new ClaudeSession(options);
     },
   };
@@ -390,8 +388,13 @@ function envFor(options: SessionOptions): Record<string, string> {
   return {
     ...(access.type === "login"
       ? loginEnv()
-      : { ...baseEnv(options.home), CLAUDE_CONFIG_DIR: options.home, ...modelEnv(access) }),
-    CLAUDE_CODE_PROJECT_DIR_NAME: projectOf(options),
+      : {
+          ...baseEnv(options.home),
+          CLAUDE_CONFIG_DIR: options.home,
+          // Otherwise named after the workspace's path, and lost when that moves.
+          CLAUDE_CODE_PROJECT_DIR_NAME: "conversation",
+          ...modelEnv(access),
+        }),
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
@@ -399,9 +402,11 @@ function envFor(options: SessionOptions): Record<string, string> {
   };
 }
 
-/** With a login, sessions share the user's own folder and need a name of their own. */
-function projectOf({ access, home }: SessionOptions): string {
-  return access.type === "login" ? home.replace(/[^a-zA-Z0-9]+/g, "-") : PROJECT;
+/** Looks in every project: with a login, Claude Code names the folder itself. */
+async function hasSession(configDir: string, id: string): Promise<boolean> {
+  const projects = join(configDir, "projects");
+  const names = await readdir(projects).catch(() => []);
+  return names.some((name) => existsSync(join(projects, name, `${id}.jsonl`)));
 }
 
 function modelEnv(access: Extract<ModelAccess, { type: "api" }>): Record<string, string> {

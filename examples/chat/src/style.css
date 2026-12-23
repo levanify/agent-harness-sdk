@@ -445,6 +445,9 @@ dialog form input:not([type="checkbox"]) {
   .problem {
     padding-inline: 1rem;
   }
+  main > header h1 {
+    visibility: hidden;
+  }
   .composer {
     padding: 0 1rem 1rem 3.25rem;
   }
