@@ -83,6 +83,7 @@ Known limits:
 
 - **In `workspace` mode, approvals guard against mistakes, not against hostile code.** A command that the user has allowed can find the session's gateway address and call the connected MCP servers without asking again. It cannot get the key, or reach another session. Connect only what the conversation needs, with keys that can do only that.
 - Without a sandbox, harnesses run as the server's own user. They have no shell or file tools then, unless the operator sets `HARNESS_UNSAFE_WORKSPACE_TOOLS`.
+- With `HARNESS_UNSAFE_WORKSPACE_TOOLS` on Linux, Antigravity still wraps each command in a sandbox of its own. Where the system does not allow user namespaces (Ubuntu 24.04, most containers) its commands fail with "operation not permitted". Use our sandbox instead, which does not need them.
 - Disk use in a sandbox is not limited.
 - Workspace conversations stop working when the operator takes the sandbox away. They never fall back to the host.
 - Claude's background commands are off. Claude Code answers by itself when one ends, and that answer would be taken for the next turn's.

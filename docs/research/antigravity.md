@@ -143,7 +143,7 @@ Ignore for text output: `SOURCE_USER` steps (echo), `textDelta` on steps with a 
 - In the Python SDK, `policies=[allow_all()]` turns containment off unless paired with `workspace_only` [docs].
 - **OS sandbox** (`runCommand.enableSandbox`) covers `run_command` only:
   - macOS: reading and writing the home directory was blocked; writing `/tmp` was allowed [stub].
-  - Default Docker container: `sandboxStatus.available` was **true**, but every command then failed with `operation not permitted` [stub]. Test it with a real command at startup.
+  - Default Docker container: `sandboxStatus.available` was **true**, but every command then failed with `operation not permitted` [stub]. The same happens on a stock Ubuntu 24.04 machine. With user namespaces allowed, commands run. Test it with a real command at startup.
   - It writes under `~/.gemini/sandbox` even when `appDataDir` is set. Give each tenant its own `HOME`.
 - For several tenants, use one container per tenant or session. Do not rely on the harness for isolation.
 

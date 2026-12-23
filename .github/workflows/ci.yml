@@ -21,6 +21,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm install-antigravity
+      # Antigravity runs each command in a sandbox of its own, which Ubuntu does not allow by default.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test

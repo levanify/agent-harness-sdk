@@ -329,7 +329,7 @@ export class AntigravityReader {
         error || (isCommand ? command?.combined_output : undefined) || result,
       );
     } else if (type === "LIFECYCLE_HOOK_ON_TOOL_ERROR") {
-      this.#finish(onToolErrorArgs?.callId, "failed", onToolErrorArgs?.error);
+      this.#finish(onToolErrorArgs?.callId, "failed", onToolErrorArgs?.errorMessage);
     }
   }
 

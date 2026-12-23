@@ -1,6 +1,6 @@
 import http from "node:http";
 
-/** A remote MCP server with one tool, `add`, that wants a bearer token. */
+/** A remote MCP server with one tool, `add`, that wants a bearer token. It fails when `a` < 0. */
 export async function startMockMcp(token: string) {
   /** More tools to list. Calling one answers with its arguments. */
   const extra: { name: string; description: string; inputSchema: object }[] = [];
@@ -33,7 +33,10 @@ export async function startMockMcp(token: string) {
       calls.push({ name: params.name, authorization });
       const { a, b } = params.arguments;
       const text = params.name === "add" ? `sum=${a + b}` : JSON.stringify(params.arguments);
-      result = { content: [{ type: "text", text }] };
+      result =
+        a < 0
+          ? { content: [{ type: "text", text: "a is too small" }], isError: true }
+          : { content: [{ type: "text", text }] };
     }
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));

@@ -94,6 +94,15 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
       expect(replyIn(events)).toContain("Blue");
     });
 
+    it("says why a tool failed", async () => {
+      const on = await conversation({ mcpServers: [{ ...world.probe, trusted: true }] });
+      const events = await world.turn(on, id, 'mcp add {"a":-1,"b":2}');
+      const [tool] = toolsIn(events);
+      expect(tool).toMatchObject({ kind: "mcp", status: "failed" });
+      expect(tool?.output).toContain("too small");
+      expect(resultIn(events)).toEqual({ status: "completed" });
+    });
+
     it("runs shell commands in the workspace only when it has one, without any real key", async () => {
       const on = await conversation({ tools: "workspace" });
       const events = await world.turn(on, id, "shell pwd; env; echo hi > made.txt", {
