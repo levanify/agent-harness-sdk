@@ -9,5 +9,28 @@
   },
   "dependencies": {
     "zod": "4.6.7"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/levanify/agent-harness-sdk.git",
+    "directory": "packages/core"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

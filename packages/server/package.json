@@ -16,5 +16,28 @@
   },
   "devDependencies": {
     "@levanify/harness-client": "workspace:*"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/levanify/agent-harness-sdk.git",
+    "directory": "packages/server"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }
