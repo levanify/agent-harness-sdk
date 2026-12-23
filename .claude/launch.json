@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "server", "runtimeExecutable": "pnpm", "runtimeArgs": ["start"], "port": 4700 },
+    { "name": "chat", "runtimeExecutable": "pnpm", "runtimeArgs": ["chat"], "port": 4710 }
+  ]
+}

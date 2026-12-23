@@ -1,0 +1,99 @@
+# Design
+
+## The goal
+
+A person talks to one assistant and may change the model at any time. Each lab's model runs in that lab's own harness, on a server. What the assistant works on (documents, sites, memory) lives outside the harness, so it is there whichever harness runs.
+
+We do not write an agent loop. We start the labs' programs and translate.
+
+## Three decisions
+
+### 1. The log is the conversation
+
+Each harness has sessions of its own, in its own format, and none can read another's. So the engine keeps an ordered log of events, and a native session is only a cache of it. For each conversation and harness we store:
+
+```ts
+type Binding = { sessionId: string; seenSeq: number; fingerprint: string };
+```
+
+- On a switch, the harness gets the events after `seenSeq` as text before the user's message. A harness that is new to the conversation, or whose session is gone, gets all of it.
+- The text is made by plain code, not by a model. It is free, instant and always the same. Reasoning is left out. Long tool output is shortened, and when the whole does not fit, what matters least goes first.
+- The `handoff` event tells the client what was carried and what was not. Nothing is dropped silently.
+- `fingerprint` covers the key, the instructions and the tool access. When one changes, the old session no longer fits and a new one starts from the log.
+- The binding is removed when a prompt is sent and written again when the turn ends well. A crash in between leaves none, so the next turn starts from the log.
+
+What a switch loses: the other model's reasoning, the full text of long tool output, and the provider's prompt cache.
+
+### 2. Adapters translate, the engine decides
+
+An adapter starts a program and turns its messages into `start`, `delta`, `complete`, `ask` and `notice`. Everything else is in the engine, once: order, approvals, stopping, time limits, closing what a harness left open. Three adapters cannot then drift apart in how they behave.
+
+Harnesses are set to ask about every tool call. The engine answers from policy (`approval: "auto"`, a trusted server, something allowed before) or puts it to the user.
+
+One suite, [conformance.ts](../packages/harnesses/test/conformance.ts), runs against all three real programs. A new harness is done when it passes.
+
+### 3. Keys stay outside
+
+A harness runs a model that reads untrusted text, and maybe commands. So it never gets a real key.
+
+The gateway listens on this machine only. A session gets an address such as `http://127.0.0.1:<port>/<token>/model`, which stops working when the session closes. The gateway:
+
+- drops whatever credentials the harness sent and adds the real ones,
+- lets through only the methods and paths a turn needs, so a shared key does not open batches or files,
+- refuses private addresses, checked at the moment of connecting, unless the operator trusts the host,
+- does not follow redirects,
+- rewrites tool lists that one of the harnesses cannot read. Antigravity gives up on the whole turn when a tool has `"type": ["string", "null"]`, which is ordinary JSON Schema.
+
+A login has no key to protect, so it goes past the gateway. It is for one person on their own machine.
+
+## Events
+
+Durable events have a `seq`, which is also the SSE id: `turn.started`, `handoff`, `item.completed`, `request.opened`, `request.resolved`, `notice`, `turn.ended`.
+
+Live events have none and are not stored: `item.started`, `item.delta`. On reconnect, the client gets the log after its last `seq`, then each unfinished item once more with its content so far. `item.completed` always has the whole item, so a client that ignores live events is still correct.
+
+`applyEvent` in core folds the events into what a chat shows. It is pure, so it works with any UI library.
+
+## The sandbox
+
+The harness runs inside, and the engine, the log and the keys stay outside. A small [worker](../packages/harnesses/src/sandbox/worker.ts) in the container runs the same adapter and speaks JSON lines over stdin and stdout.
+
+HTTP goes the same way: the worker opens a local port, sends requests over stdout, and the server passes them to the gateway. So the container has **no network**, and any sandbox that can hold stdin and stdout open will do. When the server dies, stdin closes and the container ends by itself.
+
+What comes out of a sandbox is checked against a schema, because any command in there can write to that stream. It is limited in size, and can reach only its own session's part of the gateway.
+
+This is where an Agent Sandbox SDK would plug in:
+
+```ts
+interface Sandbox {
+  start(folders: { workspace: string; home: string }): Promise<SandboxProcess>;
+}
+```
+
+## Security model
+
+| Who                            | What we rely on                                                                                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One user against another       | Every request is checked against the conversation's owner. Someone else's looks like it does not exist                                                                 |
+| A stolen database              | Keys and MCP headers are encrypted with AES-256-GCM under `HARNESS_MASTER_KEY`. **Conversations are not encrypted**                                                    |
+| A prompt injection             | Approvals, no shell by default, no key within reach                                                                                                                    |
+| A hostile command in a sandbox | No network, no privileges, its own folder only. The container shares the kernel. For strangers' code use gVisor (`HARNESS_SANDBOX_RUNTIME=runsc`) or a virtual machine |
+
+Known limits:
+
+- **In `workspace` mode, approvals guard against mistakes, not against hostile code.** A command that the user has allowed can find the session's gateway address and call the connected MCP servers without asking again. It cannot get the key, or reach another session. Connect only what the conversation needs, with keys that can do only that.
+- Without a sandbox, harnesses run as the server's own user. They have no shell or file tools then, unless the operator sets `HARNESS_UNSAFE_WORKSPACE_TOOLS`.
+- Disk use in a sandbox is not limited.
+- Workspace conversations stop working when the operator takes the sandbox away. They never fall back to the host.
+- Claude's background commands are off. Claude Code answers by itself when one ends, and that answer would be taken for the next turn's.
+- After a change of `HARNESS_MASTER_KEY`, users enter their keys and connections again.
+- With `HARNESS_LOGIN`, Claude and Codex keep their sessions in your own `~/.claude` and `~/.codex`. Deleting a conversation here does not remove those.
+- The server does not limit how often a user may call it. Put that in front.
+
+## Not in this version
+
+- Codex on Amazon Bedrock, Claude on Vertex or Foundry, Gemini on Vertex.
+- Attachments and images.
+- OAuth sign-in to MCP servers. They need a key or token.
+- More than one server. Running turns and the stream are in one process. The `Store` interface allows another database, but turns would also need to find their server.
+- A finished hosted service: billing, sign-up and limits for each user.
