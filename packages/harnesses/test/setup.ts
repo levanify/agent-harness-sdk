@@ -1,6 +1,7 @@
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import {
   type Answer,
   type ConversationSettings,
@@ -9,6 +10,7 @@ import {
   type Harness,
   type HarnessEvent,
   type HarnessId,
+  type Image,
   type LogEvent,
   type McpServer,
   memoryStore,
@@ -84,10 +86,18 @@ export async function setup(harnesses: Harness[], trustedHosts: string[] = []) {
       conversationId: string,
       harness: HarnessId,
       text: string,
-      on: { request?(request: Request): Answer; event?(event: HarnessEvent): void } = {},
+      on: {
+        images?: Image[];
+        request?(request: Request): Answer;
+        event?(event: HarnessEvent): void;
+      } = {},
     ): Promise<HarnessEvent[]> {
       const before = (await store.readLog(conversationId, 0)).at(-1)?.seq ?? 0;
-      const { turnId } = await engine.send(conversationId, { text, model: modelOf[harness] });
+      const { turnId } = await engine.send(conversationId, {
+        text,
+        model: modelOf[harness],
+        ...(on.images && { images: on.images }),
+      });
       const events: HarnessEvent[] = [];
       for await (const event of engine.events(conversationId, before)) {
         if (event.turnId !== turnId) continue;
@@ -108,6 +118,33 @@ export async function setup(harnesses: Harness[], trustedHosts: string[] = []) {
       await rm(root, { recursive: true, force: true });
     },
   };
+}
+
+/** 64 by 64 pixels of one colour. The scripted model knows them by their data. */
+export const pictures = {
+  red: picture([255, 0, 0]),
+  green: picture([0, 160, 0]),
+  blue: picture([0, 0, 255]),
+};
+
+function picture(color: number[]): Image {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const size = Buffer.alloc(4);
+    const sum = Buffer.alloc(4);
+    size.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, sum]);
+  };
+  const header = Buffer.from([0, 0, 0, 64, 0, 0, 0, 64, 8, 2, 0, 0, 0]);
+  const row = Buffer.from([0, ...Array.from({ length: 64 }, () => color).flat()]);
+  const png = Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: 64 }, () => row)))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+  return { mediaType: "image/png", data: png.toString("base64") };
 }
 
 export const ofType = <T extends HarnessEvent["type"]>(events: HarnessEvent[], type: T) =>

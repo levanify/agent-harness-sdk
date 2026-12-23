@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { antigravityHarness, claudeHarness, codexHarness } from "../src/index.ts";
-import { ofType, replyIn, setup, toolsIn } from "./setup.ts";
+import { ofType, pictures, replyIn, setup, toolsIn } from "./setup.ts";
 
 let world: Awaited<ReturnType<typeof setup>>;
 beforeAll(async () => {
@@ -44,4 +44,16 @@ it("carries one conversation through all three harnesses and back", async () => 
   // Every conversation starts empty.
   const other = await world.conversation();
   expect(replyIn(await world.turn(other, "codex", "recall"))).toBe("I know nothing");
+});
+
+it("shows images to whoever takes over", async () => {
+  const id = await world.conversation();
+  const { red, green, blue } = pictures;
+  await world.turn(id, "claude", "say marker-first", { images: [red] });
+  const codex = await world.turn(id, "codex", "look", { images: [green] });
+  expect(replyIn(codex)).toBe("I see red green");
+  const antigravity = await world.turn(id, "antigravity", "look", { images: [blue] });
+  expect(replyIn(antigravity)).toBe("I see red green blue");
+  const back = await world.turn(id, "claude", "look");
+  expect(replyIn(back)).toBe("I see red green blue");
 });

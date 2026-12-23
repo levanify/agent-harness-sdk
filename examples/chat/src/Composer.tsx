@@ -1,6 +1,8 @@
-import type { HarnessId, Model } from "@levanify/harness-client";
+import { type HarnessId, type Image, imageFrom, type Model } from "@levanify/harness-client";
 import { useState } from "react";
 import { harnessName } from "./names.ts";
+
+const MAX_IMAGES = 5;
 
 export function Composer(props: {
   models: Model[];
@@ -8,20 +10,36 @@ export function Composer(props: {
   previous: HarnessId | undefined;
   running: boolean;
   onModel(id: string): void;
-  onSend(text: string): Promise<boolean>;
+  onSend(text: string, images: Image[]): Promise<boolean>;
+  onProblem(message: string): void;
   onStop(): void;
 }) {
-  const { models, chosen, previous, running, onModel, onSend, onStop } = props;
+  const { models, chosen, previous, running, onModel, onSend, onProblem, onStop } = props;
   const [text, setText] = useState("");
+  const [images, setImages] = useState<Image[]>([]);
   const [sending, setSending] = useState(false);
   const harnesses = [...new Set(models.map(({ harness }) => harness))];
   const switching = previous !== undefined && chosen !== undefined && chosen.harness !== previous;
 
+  const empty = !text.trim() && images.length === 0;
   const send = async () => {
-    if (!text.trim() || running || sending) return;
+    if (empty || running || sending) return;
     setSending(true);
-    if (await onSend(text)) setText("");
+    if (await onSend(text, images)) {
+      setText("");
+      setImages([]);
+    }
     setSending(false);
+  };
+  const attach = async (files: Iterable<File>) => {
+    try {
+      const added = await Promise.all([...files].map(imageFrom));
+      if (images.length + added.length > MAX_IMAGES)
+        onProblem(`A message can have ${MAX_IMAGES} images.`);
+      setImages((current) => [...current, ...added].slice(0, MAX_IMAGES));
+    } catch (error) {
+      onProblem((error as Error).message);
+    }
   };
   return (
     <form
@@ -31,7 +49,29 @@ export function Composer(props: {
         event.preventDefault();
         void send();
       }}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault();
+        void attach(event.dataTransfer.files);
+      }}
+      onPaste={({ clipboardData: { files } }) => void (files.length > 0 && attach(files))}
     >
+      {images.length > 0 && (
+        <ul className="pictures">
+          {images.map(({ mediaType, data }, index) => (
+            <li key={data.slice(-60) + String(index)}>
+              <img src={`data:${mediaType};base64,${data}`} alt={`Attached ${index + 1}`} />
+              <button
+                type="button"
+                aria-label={`Remove image ${index + 1}`}
+                onClick={() => setImages(images.filter((_, other) => other !== index))}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <textarea
         aria-label="Message"
         placeholder="Write a message"
@@ -62,6 +102,18 @@ export function Composer(props: {
             </optgroup>
           ))}
         </select>
+        <label className="attach">
+          Add image
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={({ target }) => {
+              void attach([...(target.files ?? [])]);
+              target.value = "";
+            }}
+          />
+        </label>
         <span className="next">
           {switching && `${harnessName[chosen.harness]} will take over from here.`}
         </span>
@@ -70,7 +122,7 @@ export function Composer(props: {
             Stop
           </button>
         ) : (
-          <button type="submit" className="main" disabled={!text.trim() || sending || !chosen}>
+          <button type="submit" className="main" disabled={empty || sending || !chosen}>
             Send
           </button>
         )}

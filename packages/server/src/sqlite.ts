@@ -1,7 +1,14 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Binding, Conversation, HarnessId, LogEvent, Store } from "@levanify/harness-core";
+import type {
+  Binding,
+  Conversation,
+  HarnessId,
+  ImageType,
+  LogEvent,
+  Store,
+} from "@levanify/harness-core";
 
 export function openDatabase(path: string): DatabaseSync {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -24,6 +31,11 @@ export function openDatabase(path: string): DatabaseSync {
       conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
       harness TEXT NOT NULL, data TEXT NOT NULL,
       PRIMARY KEY (conversation_id, harness)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS images (
+      conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+      id TEXT NOT NULL, media_type TEXT NOT NULL, data BLOB NOT NULL,
+      PRIMARY KEY (conversation_id, id)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS secrets (
       owner TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, sealed BLOB NOT NULL,
@@ -89,6 +101,19 @@ export function sqliteStore(db: DatabaseSync): Store {
           conversationId,
           turnId: String(row.turn_id),
         })) as LogEvent[];
+    },
+    async putImage(conversationId, id, { mediaType, data }) {
+      db.prepare(
+        "INSERT INTO images (conversation_id, id, media_type, data) VALUES (?, ?, ?, ?)",
+      ).run(conversationId, id, mediaType, Buffer.from(data, "base64"));
+    },
+    async getImage(conversationId, id) {
+      const row = db
+        .prepare("SELECT media_type, data FROM images WHERE conversation_id = ? AND id = ?")
+        .get(conversationId, id);
+      if (!row) return undefined;
+      const data = Buffer.from(row.data as Uint8Array).toString("base64");
+      return { mediaType: row.media_type as ImageType, data };
     },
     async getBinding(conversationId, harness) {
       return parse<Binding>(

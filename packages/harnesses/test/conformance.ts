@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Harness } from "@levanify/harness-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { KEY, MCP_TOKEN, ofType, replyIn, resultIn, setup, toolsIn } from "./setup.ts";
+import { KEY, MCP_TOKEN, ofType, pictures, replyIn, resultIn, setup, toolsIn } from "./setup.ts";
 
 /** What every harness must do the same. Runs the lab's real program against a scripted model. */
 export function conformance(harness: Harness, { workspace }: { workspace?: string } = {}) {
@@ -92,6 +92,18 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
       });
       expect(ofType(events, "request.resolved")).toMatchObject([{ outcome: "answered" }]);
       expect(replyIn(events)).toContain("Blue");
+    });
+
+    it("sees images, and still does in the next turn", async () => {
+      const on = await conversation();
+      const { red, blue } = pictures;
+      expect(replyIn(await world.turn(on, id, "look", { images: [red, blue] }))).toBe(
+        "I see red blue",
+      );
+      expect(replyIn(await world.turn(on, id, "look"))).toBe("I see red blue");
+      expect(resultIn(await world.turn(on, id, "", { images: [red] }))).toEqual({
+        status: "completed",
+      });
     });
 
     it("says why a tool failed", async () => {

@@ -4,6 +4,7 @@ import type {
   ConversationSettings,
   Effort,
   HarnessEvent,
+  Image,
   Model,
   ToolAccess,
 } from "@levanify/harness-core";
@@ -39,6 +40,8 @@ export class HarnessClientError extends Error {
     this.status = status;
   }
 }
+
+export type NewMessage = { text: string; images?: Image[]; model: string; effort?: Effort };
 
 export function createHarnessClient(options: ClientOptions) {
   const base = options.baseUrl.replace(/\/$/, "");
@@ -94,10 +97,13 @@ export function createHarnessClient(options: ClientOptions) {
     deleteConversation: (id: string) => done("DELETE", one(id)),
 
     /** Starts a turn. The model decides which harness runs it. */
-    send: (id: string, message: { text: string; model: string; effort?: Effort }) =>
+    send: (id: string, message: NewMessage) =>
       json<{ turnId: string }>("POST", `${one(id)}/messages`, message),
     answer: (id: string, requestId: string, answer: Answer) =>
       done("POST", `${one(id)}/requests/${encodeURIComponent(requestId)}`, answer),
+    /** An image of a message, by the id in the message. */
+    image: async (id: string, imageId: string): Promise<Blob> =>
+      (await call("GET", `${one(id)}/images/${encodeURIComponent(imageId)}`)).blob(),
     interrupt: (id: string) => done("POST", `${one(id)}/interrupt`),
 
     /** Everything after `after`, then live. Reconnects by itself, without gaps or repeats. */
@@ -131,6 +137,7 @@ export function createHarnessClient(options: ClientOptions) {
   };
 }
 
+export { imageFrom } from "./image.ts";
 export type HarnessClient = ReturnType<typeof createHarnessClient>;
 
 async function* readEvents(response: Response): AsyncGenerator<HarnessEvent> {

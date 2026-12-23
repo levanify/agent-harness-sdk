@@ -364,6 +364,54 @@ main > header label {
   border: 2px solid var(--cord);
   font-weight: 600;
 }
+.attach {
+  color: var(--soft);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.attach:focus-within {
+  outline: 2px solid var(--cord);
+  outline-offset: 3px;
+}
+/* Hidden, but still reached with the keyboard. */
+.attach input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+.pictures li {
+  position: relative;
+}
+.pictures img {
+  display: block;
+  max-width: 14rem;
+  max-height: 11rem;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+.composer .pictures img {
+  max-width: 6rem;
+  max-height: 4.5rem;
+}
+.pictures button {
+  position: absolute;
+  top: 0.2rem;
+  right: 0.2rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  line-height: 1;
+}
 .next {
   flex: 1;
   font-size: 0.9rem;

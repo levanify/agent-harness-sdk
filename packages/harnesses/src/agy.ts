@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   type Harness,
   type HarnessSession,
+  type Prompt,
   type Question,
   SessionLost,
   type SessionOptions,
@@ -142,14 +143,17 @@ class AgySession implements HarnessSession {
     };
   }
 
-  async run(prompt: string, context: TurnContext): Promise<TurnOutcome> {
+  async run({ text, images }: Prompt, context: TurnContext): Promise<TurnOutcome> {
     const names = this.#options.mcpServers.map(({ name }) => name);
     const reader = new AgyReader(context, names);
     this.#turn = { context, reader };
     try {
       const { stopReason, usage } = await this.#peer.call("session/prompt", {
         sessionId: this.id,
-        prompt: [{ type: "text", text: prompt }],
+        prompt: [
+          ...images.map(({ mediaType, data }) => ({ type: "image", mimeType: mediaType, data })),
+          ...(text ? [{ type: "text", text }] : []),
+        ],
       });
       return reader.end(stopReason, usage);
     } catch (error) {

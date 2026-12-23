@@ -4,6 +4,7 @@ import type {
   ConversationSettings,
   Effort,
   HarnessId,
+  Image,
   Item,
   ItemStatus,
   LogEvent,
@@ -61,12 +62,15 @@ export type TurnContext = {
   notice(message: string): void;
 };
 
+/** Images come before the text, in the order the text refers to them. Either may be empty. */
+export type Prompt = { text: string; images: readonly Image[] };
+
 export type TurnOutcome = { result: TurnResult; usage: Usage | null };
 
 /** One native session, able to run one turn at a time. */
 export interface HarnessSession {
   readonly id: string;
-  run(prompt: string, turn: TurnContext): Promise<TurnOutcome>;
+  run(prompt: Prompt, turn: TurnContext): Promise<TurnOutcome>;
   /** Ask the harness to stop. `run` then resolves; the session stays usable. */
   interrupt(): Promise<void>;
   /** End the process. A running turn resolves or rejects. */
@@ -108,6 +112,9 @@ export interface Store {
   /** Gives the event the conversation's next `seq`. */
   append(conversationId: string, turnId: string, body: LogEventBody): Promise<LogEvent>;
   readLog(conversationId: string, after: number): Promise<LogEvent[]>;
+  /** Kept as long as the conversation. */
+  putImage(conversationId: string, id: string, image: Image): Promise<void>;
+  getImage(conversationId: string, id: string): Promise<Image | undefined>;
   getBinding(conversationId: string, harness: HarnessId): Promise<Binding | undefined>;
   setBinding(conversationId: string, harness: HarnessId, binding: Binding | null): Promise<void>;
   /** Turns with a start and no end, left by a server that stopped. */

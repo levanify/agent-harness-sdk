@@ -1,6 +1,6 @@
-import { type Answer, applyEvent, type Effort, emptyView, type View } from "@levanify/harness-core";
+import { type Answer, applyEvent, emptyView, type View } from "@levanify/harness-core";
 import { useCallback, useEffect, useState } from "react";
-import type { HarnessClient } from "./index.ts";
+import type { HarnessClient, NewMessage } from "./index.ts";
 
 /** One conversation, live. Survives reloads and lost connections. */
 export function useConversation(client: HarnessClient, id: string | undefined) {
@@ -34,14 +34,33 @@ export function useConversation(client: HarnessClient, id: string | undefined) {
     /** The stream failed for good, for example because the conversation is gone. */
     error: current.error,
     running: last !== undefined && last.result === undefined,
-    send: useCallback(
-      (message: { text: string; model: string; effort?: Effort }) => client.send(need(), message),
-      [client, need],
-    ),
+    send: useCallback((message: NewMessage) => client.send(need(), message), [client, need]),
     answer: useCallback(
       (requestId: string, answer: Answer) => client.answer(need(), requestId, answer),
       [client, need],
     ),
     interrupt: useCallback(() => client.interrupt(need()), [client, need]),
   };
+}
+
+/** The address of an image in a message, for `<img src>`. Undefined until it is here. */
+export function useImage(client: HarnessClient, id: string, imageId: string): string | undefined {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    let made: string | undefined;
+    let gone = false;
+    client.image(id, imageId).then(
+      (blob) => {
+        if (gone) return;
+        made = URL.createObjectURL(blob);
+        setUrl(made);
+      },
+      () => {}, // The message stays readable without it.
+    );
+    return () => {
+      gone = true;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [client, id, imageId]);
+  return url;
 }

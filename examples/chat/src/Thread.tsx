@@ -1,6 +1,7 @@
 import type {
   Answer,
   Handoff,
+  HarnessClient,
   HarnessId,
   Model,
   Request,
@@ -8,6 +9,7 @@ import type {
   ViewItem,
   ViewTurn,
 } from "@levanify/harness-client";
+import { useImage } from "@levanify/harness-client/react";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -15,8 +17,12 @@ import { harnessName } from "./names.ts";
 
 type OnAnswer = (requestId: string, answer: Answer) => Promise<unknown>;
 
-export function Thread(props: { view: View; models: Model[]; onAnswer: OnAnswer }) {
-  const { view, models, onAnswer } = props;
+type Pictures = { client: HarnessClient; conversation: string };
+
+export function Thread(
+  props: { view: View; models: Model[]; onAnswer: OnAnswer } & Partial<Pictures>,
+) {
+  const { view, models, onAnswer, client, conversation } = props;
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useEffect(() => {
@@ -45,6 +51,7 @@ export function Thread(props: { view: View; models: Model[]; onAnswer: OnAnswer 
           <Turn
             key={turn.id}
             turn={turn}
+            from={client && conversation ? { client, conversation } : undefined}
             previous={view.turns[index - 1]?.harness}
             label={models.find(({ id }) => id === turn.model)?.label ?? turn.model}
             onAnswer={onAnswer}
@@ -57,17 +64,27 @@ export function Thread(props: { view: View; models: Model[]; onAnswer: OnAnswer 
 
 function Turn(props: {
   turn: ViewTurn;
+  from: Pictures | undefined;
   previous: HarnessId | undefined;
   label: string | undefined;
   onAnswer: OnAnswer;
 }) {
-  const { turn, previous, label, onAnswer } = props;
+  const { turn, from, previous, label, onAnswer } = props;
   const [question, ...rest] = turn.items;
   const switched = previous !== undefined && turn.harness !== previous;
   const waiting = !turn.result && rest.every(({ status }) => status !== "running");
   return (
     <li className="turn" data-harness={turn.harness} data-from={switched ? previous : undefined}>
-      {question?.type === "message" && <p className="asked">{question.text}</p>}
+      {question?.type === "message" && question.text && <p className="asked">{question.text}</p>}
+      {from && question?.type === "message" && question.images && (
+        <ul className="pictures">
+          {question.images.map(({ id }) => (
+            <li key={id}>
+              <Picture {...from} id={id} />
+            </li>
+          ))}
+        </ul>
+      )}
       {turn.harness && (
         <p className="ran">
           <b>{label}</b> in {harnessName[turn.harness]}
@@ -90,6 +107,11 @@ function Turn(props: {
       {turn.result?.status === "interrupted" && <p className="note">Stopped.</p>}
     </li>
   );
+}
+
+function Picture({ client, conversation, id }: Pictures & { id: string }) {
+  const url = useImage(client, conversation, id);
+  return url ? <img src={url} alt="Sent with this message" /> : null;
 }
 
 function told({ mode, carriedItems, omittedItems, shortenedItems }: Handoff): string {

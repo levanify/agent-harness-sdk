@@ -1,4 +1,5 @@
 import http from "node:http";
+import { inflateSync } from "node:zlib";
 
 // biome-ignore lint/suspicious/noExplicitAny: three providers' request bodies.
 type Json = any;
@@ -13,7 +14,7 @@ type Reply =
 /**
  * Speaks the Anthropic, OpenAI and Gemini streaming protocols, so that the real harnesses can run
  * without an account. It does what the last line of the user's message says:
- * `say hello`, `mcp add {"a":1}`, `mcp office/search {}`, `shell pwd`, `ask`, `slow`, or `recall` to list every
+ * `say hello`, `mcp add {"a":1}`, `mcp office/search {}`, `shell pwd`, `ask`, `slow`, `look` for the colours of its images, or `recall` to list every
  * `marker-…` word it was sent.
  */
 export async function startMockModel(key: string) {
@@ -69,7 +70,7 @@ export async function startMockModel(key: string) {
   };
 }
 
-const command = /^(say|mcp|shell|ask|slow|recall)\b ?(.*)$/;
+const command = /^(say|mcp|shell|ask|slow|recall|look)\b ?(.*)$/;
 
 function replyTo(entries: Entry[], raw: string): Reply {
   const at = entries.findLastIndex(
@@ -89,6 +90,10 @@ function replyTo(entries: Entry[], raw: string): Reply {
       return { shell: rest };
     case "ask":
       return { ask: { question: "Which color?", options: ["Red", "Blue"] } };
+    case "look": {
+      const seen = [...raw.matchAll(/iVBORw0KGgo[\w+/=]+/g)].map(([data]) => data);
+      return { say: `I see ${seen.map((data) => colorOf(data)).join(" ") || "nothing"}` };
+    }
     case "slow":
       return { say: "one two three four five six seven eight nine ten ".repeat(5), delayMs: 200 };
     case "recall":
@@ -96,6 +101,14 @@ function replyTo(entries: Entry[], raw: string): Reply {
     default:
       return { say: rest || "ok" };
   }
+}
+
+/** The first pixel of an RGB picture. */
+function colorOf(data: string): string {
+  const png = Buffer.from(data, "base64");
+  const start = png.indexOf("IDAT") + 4;
+  const [, red = 0, green = 0, blue = 0] = inflateSync(png.subarray(start));
+  return red > green && red > blue ? "red" : green > blue ? "green" : "blue";
 }
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));

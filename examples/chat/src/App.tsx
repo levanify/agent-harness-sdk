@@ -1,6 +1,7 @@
 import type {
   ClientConversation,
   HarnessClient,
+  Image,
   Model,
   ToolAccess,
 } from "@levanify/harness-client";
@@ -57,10 +58,10 @@ export function App({ client }: { client: HarnessClient }) {
     setId(next);
     setProblem(undefined);
   };
-  const send = (text: string) =>
+  const send = (text: string, images: Image[]) =>
     attempt(async () => {
       const target = id ?? (await client.createConversation({ tools: tools.at(-1) ?? "mcp" })).id;
-      await client.send(target, { text, model });
+      await client.send(target, { text, images, model });
       if (!id) open(target);
     });
 
@@ -127,6 +128,8 @@ export function App({ client }: { client: HarnessClient }) {
           </header>
         )}
         <Thread
+          client={client}
+          {...(id && { conversation: id })}
           view={chat.view}
           models={models}
           onAnswer={(request, answer) => attempt(() => chat.answer(request, answer))}
@@ -151,6 +154,7 @@ export function App({ client }: { client: HarnessClient }) {
             setModel(next);
           }}
           onSend={send}
+          onProblem={setProblem}
           onStop={() => attempt(chat.interrupt)}
         />
       </main>

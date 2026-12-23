@@ -6,6 +6,7 @@ import {
   type Harness,
   type HarnessSession,
   type ItemStatus,
+  type Prompt,
   type Question,
   SessionLost,
   type SessionOptions,
@@ -143,14 +144,20 @@ class CodexSession implements HarnessSession {
     );
   }
 
-  async run(prompt: string, context: TurnContext): Promise<TurnOutcome> {
+  async run({ text, images }: Prompt, context: TurnContext): Promise<TurnOutcome> {
     for (const notice of this.#notices.splice(0)) context.notice(notice);
     const outcome = new Promise<TurnOutcome>((resolve) => {
       this.#turn = { context, reader: new CodexReader(context), end: resolve };
     });
     const { turn } = await this.#rpc.call("turn/start", {
       threadId: this.id,
-      input: [{ type: "text", text: prompt, text_elements: [] }],
+      input: [
+        ...images.map(({ mediaType, data }) => ({
+          type: "image",
+          url: `data:${mediaType};base64,${data}`,
+        })),
+        ...(text ? [{ type: "text", text, text_elements: [] }] : []),
+      ],
       ...(this.#options.effort && { effort: this.#options.effort }),
       summary: "auto",
     });

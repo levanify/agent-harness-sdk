@@ -17,7 +17,12 @@ type Script = (prompt: string, turn: TurnContext, stopped: Promise<void>) => Pro
 
 /** A harness whose turns are whatever the test says. */
 export function fakeHarness(id: HarnessId, script: Script) {
-  const log = { prompts: [] as string[], starts: [] as SessionOptions[], closed: 0 };
+  const log = {
+    prompts: [] as string[],
+    images: [] as string[][],
+    starts: [] as SessionOptions[],
+    closed: 0,
+  };
   const sessions = new Set<string>();
   const harness: Harness = {
     id,
@@ -31,11 +36,12 @@ export function fakeHarness(id: HarnessId, script: Script) {
       return {
         id: session,
         run(prompt, turn) {
-          log.prompts.push(prompt);
+          log.prompts.push(prompt.text);
+          log.images.push(prompt.images.map(({ data }) => data));
           const stopped = new Promise<void>((resolve) => {
             stop = resolve;
           });
-          return script(prompt, turn, stopped);
+          return script(prompt.text, turn, stopped);
         },
         interrupt: async () => stop(),
         close: async () => {

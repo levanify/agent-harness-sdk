@@ -14,6 +14,7 @@ import {
   type Harness,
   type HarnessSession,
   type ModelAccess,
+  type Prompt,
   type Question,
   SessionLost,
   type SessionOptions,
@@ -97,7 +98,7 @@ class ClaudeSession implements HarnessSession {
     void this.#read();
   }
 
-  run(prompt: string, context: TurnContext): Promise<TurnOutcome> {
+  run(prompt: Prompt, context: TurnContext): Promise<TurnOutcome> {
     if (this.#over) return Promise.resolve({ result: this.#over, usage: null });
     return new Promise((resolve) => {
       this.#turn = { context, reader: new ClaudeReader(context), end: resolve };
@@ -429,10 +430,17 @@ class Prompts implements AsyncIterable<SDKUserMessage> {
   #ended = false;
   #wake = () => {};
 
-  push(text: string): void {
+  push({ text, images }: Prompt): void {
+    const content = [
+      ...images.map(({ mediaType, data }) => ({
+        type: "image" as const,
+        source: { type: "base64" as const, media_type: mediaType, data },
+      })),
+      ...(text ? [{ type: "text" as const, text }] : []),
+    ];
     this.#waiting.push({
       type: "user",
-      message: { role: "user", content: text },
+      message: { role: "user", content },
       parent_tool_use_id: null,
     });
     this.#wake();

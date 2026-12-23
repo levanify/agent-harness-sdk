@@ -7,6 +7,7 @@ import { createHarnessClient, type HarnessEvent } from "@levanify/harness-client
 import { Engine } from "@levanify/harness-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { completed, fakeHarness, say } from "../../core/test/fake.ts";
+import { pictures } from "../../harnesses/test/setup.ts";
 import { createApp, createVault, keyAuth, openDatabase, sqliteStore } from "../src/index.ts";
 
 const SERVER_KEY = "server-key-".padEnd(40, "x");
@@ -162,6 +163,45 @@ describe("the server", () => {
       const bytes = await readFile(join(folder, file), "latin1");
       expect(bytes).not.toContain("sk-ant-secret");
       expect(bytes).not.toContain("office-secret");
+    }
+  });
+
+  it("keeps images with the conversation, for its owner only", async () => {
+    const ann = server.as("ann");
+    await ann.putKey(key);
+    const { id } = await ann.createConversation();
+    const { red } = pictures;
+    await ann.send(id, { text: "", images: [red], model });
+    const events = await follow(ann, id, "turn.ended");
+    expect(server.log.images).toEqual([[red.data]]);
+    // The stream has the reference only.
+    expect(JSON.stringify(events)).not.toContain(red.data);
+    const sent = events.flatMap((event) =>
+      event.type === "item.completed" && event.item.type === "message"
+        ? (event.item.images ?? [])
+        : [],
+    );
+    expect(sent).toHaveLength(1);
+    const imageId = sent[0]?.id ?? "";
+    const blob = await ann.image(id, imageId);
+    expect(blob.type).toBe("image/png");
+    expect(Buffer.from(await blob.arrayBuffer()).toString("base64")).toBe(red.data);
+    await expect(server.as("bob").image(id, imageId)).rejects.toMatchObject({ status: 404 });
+    const other = await ann.createConversation();
+    await expect(ann.image(other.id, imageId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("refuses what is not an image, too many and too large", async () => {
+    const ann = server.as("ann");
+    await ann.putKey(key);
+    const { id } = await ann.createConversation();
+    const { red } = pictures;
+    const page = { ...red, data: Buffer.from("<script>alert(1)</script>").toString("base64") };
+    const large = { ...red, data: red.data.slice(0, 80) + "A".repeat(5_000_000) };
+    for (const images of [[page], [large], Array.from({ length: 6 }, () => red)]) {
+      await expect(ann.send(id, { text: "hi", images, model })).rejects.toMatchObject({
+        code: "invalid",
+      });
     }
   });
 

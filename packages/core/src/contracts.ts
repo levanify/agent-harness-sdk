@@ -49,7 +49,20 @@ export type Conversation = ConversationSettings & {
 
 export type ToolKind = "command" | "edit" | "mcp" | "other";
 
-export type MessageItem = { type: "message"; id: string; role: "user" | "assistant"; text: string };
+/** The kinds that all three labs read. */
+export type ImageType = "image/png" | "image/jpeg" | "image/webp";
+/** `data` is base64. */
+export type Image = { mediaType: ImageType; data: string };
+/** In the log, which stays small: the picture is kept beside it. */
+export type ImageRef = { id: string; mediaType: ImageType };
+
+export type MessageItem = {
+  type: "message";
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  images?: ImageRef[];
+};
 export type ReasoningItem = { type: "reasoning"; id: string; text: string };
 export type ToolItem = {
   type: "tool";
@@ -119,7 +132,7 @@ export type Handoff = {
   mode: "full" | "delta";
   from: HarnessId[];
   carriedItems: number;
-  /** Items left out or shortened to fit. */
+  /** Items left out or shortened to fit. A message without its images counts as shortened. */
   omittedItems: number;
   shortenedItems: number;
 };

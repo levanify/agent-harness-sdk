@@ -6,6 +6,7 @@ import {
   type FailureCode,
   type Harness,
   type HarnessSession,
+  type Prompt,
   type Question,
   SessionLost,
   type SessionOptions,
@@ -131,13 +132,14 @@ class AntigravitySession implements HarnessSession {
     socket.onclose = () => this.#end(gone);
   }
 
-  run(prompt: string, context: TurnContext): Promise<TurnOutcome> {
+  run({ text, images }: Prompt, context: TurnContext): Promise<TurnOutcome> {
     if (this.#socket.readyState !== WebSocket.OPEN) return Promise.resolve(gone);
     return new Promise((resolve) => {
       this.#stopping = false;
       const reader = new AntigravityReader(context, this.#spent);
       this.#turn = { context, reader, end: resolve };
-      this.#send({ userInput: { parts: [{ text: prompt }] } });
+      const media = images.map(({ mediaType, data }) => ({ media: { mimeType: mediaType, data } }));
+      this.#send({ userInput: { parts: [...media, ...(text ? [{ text }] : [])] } });
     });
   }
 

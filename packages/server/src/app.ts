@@ -29,8 +29,19 @@ const Settings = z.strictObject({
   approval: z.enum(["ask", "auto"]).optional(),
   connections: z.array(name).max(50).nullable().optional(),
 });
+const MAX_IMAGES = 5;
+/** Of base64: 3.75 MB, the least that a provider takes. */
+const IMAGE_CHARS = 5_000_000;
+const magic = { "image/png": "iVBORw0KGgo", "image/jpeg": "/9j/", "image/webp": "UklGR" } as const;
+const ImageBody = z
+  .strictObject({
+    mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    data: z.base64().max(IMAGE_CHARS, "An image may have 3.75 MB. Make it smaller."),
+  })
+  .refine(({ mediaType, data }) => data.startsWith(magic[mediaType]), "This is not such an image.");
 const Message = z.strictObject({
-  text: text(500_000),
+  text: z.string().max(500_000),
+  images: z.array(ImageBody).max(MAX_IMAGES).optional(),
   model: text(200),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
 });
@@ -104,7 +115,11 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
       }),
     );
   }
-  app.use("/v1/*", bodyLimit({ maxSize: 2_000_000 }));
+  const small = bodyLimit({ maxSize: 2_000_000 });
+  const withImages = bodyLimit({ maxSize: MAX_IMAGES * IMAGE_CHARS + 2_000_000 });
+  app.use("/v1/*", (c, next) =>
+    c.req.path.endsWith("/messages") ? withImages(c, next) : small(c, next),
+  );
   app.use("/v1/*", async (c, next) => {
     c.set("caller", await auth(c.req.raw));
     c.header("cache-control", "no-store");
@@ -197,6 +212,13 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
   app.post("/v1/conversations/:id/messages", async (c) =>
     c.json(await engine.send(c.get("conversation").id, await read(c.req.raw, Message)), 202),
   );
+  app.get("/v1/conversations/:id/images/:image", async (c) => {
+    const { mediaType, data } = await engine.image(c.get("conversation").id, c.req.param("image"));
+    return c.body(Buffer.from(data, "base64"), 200, {
+      "content-type": mediaType,
+      "x-content-type-options": "nosniff",
+    });
+  });
   app.post("/v1/conversations/:id/interrupt", async (c) => {
     await engine.interrupt(c.get("conversation").id);
     return c.body(null, 204);

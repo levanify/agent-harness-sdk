@@ -5,6 +5,8 @@ import type {
   Effort,
   HarnessEvent,
   HarnessId,
+  Image,
+  ImageRef,
   McpServer,
   Model,
   ToolAccess,
@@ -22,6 +24,7 @@ import {
   type Grant,
   type Harness,
   type HarnessSession,
+  type Prompt,
   SessionLost,
   type Store,
   type TurnOutcome,
@@ -66,7 +69,13 @@ const defaults: Limits = {
   handoffChars: 200_000,
 };
 
-export type Message = { text: string; model: string; effort?: Effort };
+export type Message = {
+  /** May be empty when there are images. */
+  text: string;
+  images?: readonly Image[];
+  model: string;
+  effort?: Effort;
+};
 
 type Running = {
   harness: HarnessId;
@@ -207,7 +216,8 @@ export class Engine {
     }
     this.#turns.set(conversationId, "reserved");
     try {
-      if (!message.text.trim()) throw new HarnessError("invalid", "The message is empty.");
+      if (!message.text.trim() && !message.images?.length)
+        throw new HarnessError("invalid", "The message is empty.");
       const conversation = await this.getConversation(conversationId);
       // The operator may have turned the sandbox off since.
       this.#checkTools(conversation.tools);
@@ -237,7 +247,8 @@ export class Engine {
       );
       this.#turns.set(conversationId, turn);
       const effort = effortFor(model, message.effort);
-      const done = this.#run(turn, harness, credential, message.text, model.id, effort)
+      const prompt = { text: message.text, images: message.images ?? [] };
+      const done = this.#run(turn, harness, credential, prompt, model.id, effort)
         .catch((error: unknown) => console.error("A turn's end could not be saved.", error))
         .finally(() => {
           this.#turns.delete(conversationId);
@@ -263,6 +274,13 @@ export class Engine {
   async interrupt(conversationId: string): Promise<void> {
     const turn = this.#turns.get(conversationId);
     if (turn instanceof Turn) turn.stop("user");
+  }
+
+  /** An image that a message of the conversation refers to. */
+  async image(conversationId: string, id: string): Promise<Image> {
+    const image = await this.#options.store.getImage(conversationId, id);
+    if (!image) throw new HarnessError("not_found", "There is no such image.");
+    return image;
   }
 
   /** Resolves when the running turn, if any, has ended. */
@@ -348,7 +366,7 @@ export class Engine {
     turn: Turn,
     harness: Harness,
     credential: Credential,
-    text: string,
+    { text, images }: Prompt,
     model: string,
     effort: Effort | undefined,
   ): Promise<void> {
@@ -361,10 +379,15 @@ export class Engine {
       const binding = await store.getBinding(conversation.id, harness.id);
       const earlier = await store.readLog(conversation.id, 0);
       turn.log({ type: "turn.started", harness: harness.id, model, ...(effort && { effort }) });
-      turn.complete({ type: "message", id: crypto.randomUUID(), role: "user", text }, "completed");
+      const refs = images.map(({ mediaType }) => ({ id: crypto.randomUUID(), mediaType }));
+      for (const [index, image] of images.entries())
+        await store.putImage(conversation.id, (refs[index] as ImageRef).id, image);
+      const id = crypto.randomUUID();
+      const item = { type: "message", id, role: "user", text } as const;
+      turn.complete({ ...item, ...(refs.length > 0 && { images: refs }) }, "completed");
       await store.updateConversation(conversation.id, {
         updatedAt: new Date().toISOString(),
-        ...(!conversation.title && { title: titleFrom(text) }),
+        ...(!conversation.title && { title: titleFrom(text) || "Image" }),
       });
 
       const fingerprint = await hash([credential, conversation.instructions, conversation.tools]);
@@ -384,7 +407,13 @@ export class Engine {
         if (carried) turn.log({ type: "handoff", handoff: carried.handoff });
         // A crash from here on leaves no binding, so the next turn starts from the log.
         await store.setBinding(conversation.id, harness.id, null);
-        const settled = await this.#drive(turn, session, withHandoff(carried?.text, text));
+        const before = await Promise.all(
+          (carried?.images ?? []).map(({ id }) => this.image(conversation.id, id)),
+        );
+        const settled = await this.#drive(turn, session, {
+          text: withHandoff(carried?.text, text),
+          images: [...before, ...images],
+        });
         outcome = settled ?? { result: { status: "interrupted" }, usage: null };
         if (settled) seen = { sessionId: session.id, fingerprint };
       }
@@ -461,7 +490,7 @@ export class Engine {
   async #drive(
     turn: Turn,
     session: HarnessSession,
-    prompt: string,
+    prompt: Prompt,
   ): Promise<TurnOutcome | undefined> {
     let force: ReturnType<typeof setTimeout> | undefined;
     const abandoned = new Promise<undefined>((resolve) => {

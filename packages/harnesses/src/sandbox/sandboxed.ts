@@ -4,6 +4,7 @@ import {
   type HarnessId,
   type HarnessSession,
   type Item,
+  type Prompt,
   type Request,
   SessionLost,
   type SessionOptions,
@@ -102,7 +103,7 @@ class SandboxedSession implements HarnessSession {
     };
   }
 
-  async run(prompt: string, turn: TurnContext): Promise<TurnOutcome> {
+  async run(prompt: Prompt, turn: TurnContext): Promise<TurnOutcome> {
     this.#turn = turn;
     try {
       return Outcome.parse(await this.#peer.call("run", { prompt }));
