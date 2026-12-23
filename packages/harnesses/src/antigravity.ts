@@ -16,6 +16,7 @@ import {
   type TurnResult,
   type Usage,
 } from "@levanify/harness-core";
+import { agyHarness } from "./agy.ts";
 import { baseEnv, endGroup, spawnGroup } from "./process.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: shapes from Google's localharness.proto, pinned with the binary.
@@ -39,8 +40,9 @@ export function antigravityHarness(options: AntigravityOptions = {}): Harness {
   const binary = options.binary ?? defaultAntigravityBinary;
   return {
     id: "antigravity",
-    accepts: ["gemini"],
+    accepts: ["gemini", "login"],
     async start(session) {
+      if (session.access.type === "login") return agyHarness().start(session);
       if (!existsSync(binary)) {
         throw new Error("Antigravity is not installed. Run `pnpm install-antigravity`.");
       }
@@ -378,8 +380,15 @@ function resultOf({ error, errorCode, stopReason }: Json): TurnResult {
       message: "Antigravity reached its limit for one turn.",
     };
   }
-  if (!error) return { status: "completed" };
-  const badKey: [FailureCode, string] = ["auth", "Google did not accept the key."];
+  return error ? failureFrom(error, errorCode) : { status: "completed" };
+}
+
+/** `agy` has the code only in its text: "Error 400, Message: ..., Status: INVALID_ARGUMENT". */
+export function failureFrom(
+  error: string,
+  errorCode = /Status: (\w+)/.exec(error)?.[1] ?? "",
+): TurnResult {
+  const badKey: [FailureCode, string] = ["auth", "Google did not accept the key or login."];
   const known: Record<string, [FailureCode, string]> = {
     UNAUTHENTICATED: badKey,
     PERMISSION_DENIED: badKey,

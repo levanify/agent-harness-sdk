@@ -285,7 +285,7 @@ const gemini: Provider = {
             { from: role === "user" ? "user" : "other", text: unwrap(part.text ?? "") },
       ),
     ),
-  async write(reply, send) {
+  async write(reply, send, body) {
     const usageMetadata = {
       promptTokenCount: 100,
       cachedContentTokenCount: 40,
@@ -303,19 +303,29 @@ const gemini: Provider = {
         await pause(reply.delayMs ?? 5);
       }
     } else {
-      const about = { toolSummary: "Test", toolAction: "Testing" };
-      const functionCall =
+      const offered: Json[] = (body.tools ?? []).flatMap((one: Json) => one.functionDeclarations);
+      const direct = "mcp" in reply ? `mcp_${reply.server}_${reply.mcp}` : "";
+      const call: { name: string; args: Json } =
         "mcp" in reply
-          ? { name: `mcp_${reply.server}_${reply.mcp}`, args: { ...reply.input, ...about } }
-          : "shell" in reply
-            ? {
-                name: "run_command",
-                args: { CommandLine: reply.shell, WaitMsBeforeAsync: 5000, ...about },
+          ? offered.some(({ name }) => name === direct)
+            ? { name: direct, args: reply.input }
+            : {
+                name: "call_mcp_tool",
+                args: { ServerName: reply.server, ToolName: reply.mcp, Arguments: reply.input },
               }
+          : "shell" in reply
+            ? { name: "run_command", args: { CommandLine: reply.shell, WaitMsBeforeAsync: 5000 } }
             : {
                 name: "ask_question",
-                args: { questions: [{ ...reply.ask, is_multi_select: false }], ...about },
+                args: { questions: [{ ...reply.ask, is_multi_select: false }] },
               };
+      // Antigravity adds these to the arguments of some tools, and refuses them on the others.
+      const tool = offered.find(({ name }) => name === call.name);
+      const known = (tool?.parametersJsonSchema ?? tool?.parameters)?.properties ?? {};
+      const about = Object.fromEntries(
+        ["toolSummary", "toolAction"].filter((key) => key in known).map((key) => [key, "Test"]),
+      );
+      const functionCall = { name: call.name, args: { ...call.args, ...about } };
       parts([{ functionCall: { id: `call_${id()}`, ...functionCall }, thoughtSignature: "c2ln" }]);
     }
     parts([{ text: "" }], { finishReason: "STOP" });

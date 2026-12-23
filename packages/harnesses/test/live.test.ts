@@ -3,12 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine, type HarnessEvent, memoryStore } from "@levanify/harness-core";
 import { describe, expect, it } from "vitest";
-import { claudeHarness, codexHarness, localFolders, startGateway } from "../src/index.ts";
+import {
+  antigravityHarness,
+  claudeHarness,
+  codexHarness,
+  localFolders,
+  startGateway,
+} from "../src/index.ts";
 import { ofType, replyIn, resultIn } from "./setup.ts";
 
 /**
  * Real models on this machine's own logins, which costs a little of your plan:
- * HARNESS_TEST_LIVE=claude-haiku-5-5,gpt-6-luna
+ * HARNESS_TEST_LIVE=claude-haiku-5-5,gpt-6-luna,gemini-4-hydrogen
  */
 const models = (process.env.HARNESS_TEST_LIVE ?? "").split(",").filter(Boolean);
 
@@ -19,7 +25,7 @@ describe.skipIf(models.length === 0)("real models", () => {
     const store = memoryStore();
     const start = () =>
       new Engine({
-        harnesses: [claudeHarness(), codexHarness()],
+        harnesses: [claudeHarness(), codexHarness(), antigravityHarness()],
         store,
         gateway,
         folders: localFolders(root),
