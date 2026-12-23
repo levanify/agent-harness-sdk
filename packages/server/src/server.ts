@@ -37,7 +37,7 @@ export type ServerOptions = {
   sandbox?: Sandbox;
   /** Give harnesses a shell on this machine without a sandbox. Only when every user is you. */
   unsafeWorkspaceTools?: boolean;
-  /** Use this machine's Claude and Codex logins when there is no key. Only when every user is you. */
+  /** Use this machine's Claude, Codex and Antigravity logins when there is no key. Only when every user is you. */
   login?: boolean;
   /** Used for anyone who has not stored a key of their own. */
   sharedKeys?: readonly StoredKey[];

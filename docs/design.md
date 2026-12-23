@@ -22,6 +22,8 @@ type Binding = { sessionId: string; seenSeq: number; fingerprint: string };
 - `fingerprint` covers the key, the instructions and the tool access. When one changes, the old session no longer fits and a new one starts from the log.
 - The binding is removed when a prompt is sent and written again when the turn ends well. A crash in between leaves none, so the next turn starts from the log.
 
+- Images are kept beside the log, which has only references. A harness that takes over gets the newest ten along with the text.
+
 What a switch loses: the other model's reasoning, the full text of long tool output, and the provider's prompt cache.
 
 ### 2. Adapters translate, the engine decides
@@ -88,13 +90,15 @@ Known limits:
 - Workspace conversations stop working when the operator takes the sandbox away. They never fall back to the host.
 - Claude's background commands are off. Claude Code answers by itself when one ends, and that answer would be taken for the next turn's.
 - After a change of `HARNESS_MASTER_KEY`, users enter their keys and connections again.
+- Gemini with a login runs in another program than Gemini with a key: `agy`, over the Agent Client Protocol. Google's `localharness`, which gives finer control, takes only keys. `agy` ignored the rules in its settings that should turn off its shell, so it runs as an agent with a list of allowed tools, and the adapter refuses whatever else it asks for.
 - With `HARNESS_LOGIN`, Claude and Codex keep their sessions in your own `~/.claude` and `~/.codex`. Deleting a conversation here does not remove those.
 - The server does not limit how often a user may call it. Put that in front.
 
 ## Not in this version
 
 - Codex on Amazon Bedrock, Claude on Vertex or Foundry, Gemini on Vertex.
-- Attachments and images.
+- Files other than images. PNG, JPEG and WebP work; GIF does not, because Gemini does not read it.
+- Images that a tool returns reach the model, but clients see only its text.
 - OAuth sign-in to MCP servers. They need a key or token.
 - More than one server. Running turns and the stream are in one process. The `Store` interface allows another database, but turns would also need to find their server.
 - A finished hosted service: billing, sign-up and limits for each user.

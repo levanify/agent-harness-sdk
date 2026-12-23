@@ -34,7 +34,7 @@ pnpm chat
 
 Open [localhost:4710](http://localhost:4710), choose **Keys and connections**, and add an Anthropic, OpenAI, Gemini or Amazon Bedrock key.
 
-If you are the only user, `HARNESS_LOGIN=true` in `.env` uses the Claude and Codex logins this machine already has. It works only while the server listens on this machine alone. The labs do not allow those logins behind a product for others.
+If you are the only user, `HARNESS_LOGIN=true` in `.env` uses the logins of Claude Code, Codex and Antigravity (`agy`) that this machine already has. It works only while the server listens on this machine alone. The labs do not allow those logins behind a product for others.
 
 ## Put it in your app
 
@@ -69,6 +69,8 @@ function Chat() {
 await client.send(id, { model: "claude-opus-5-6", text: "Plan three days in Kyoto." });
 await client.send(id, { model: "gemini-4-hydrogen", text: "Make it cheaper." }); // Antigravity takes over
 ```
+
+Messages can have images: `images: [await imageFrom(file)]`. The next model sees them too, when the user switches.
 
 The stream picks up where it was after a lost connection or a reload. The [example chat](examples/chat/src) is a complete client in about 700 lines.
 
@@ -122,17 +124,17 @@ Another sandbox (E2B, Modal, AgentCore and so on) fits if it can run the image a
 
 ## What is tested and what is not
 
-|                                                                      |                                                                                                                                                            |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real Claude, Codex and Antigravity programs against a scripted model | 14 shared cases each: streaming, tools, approvals, questions, failed tools, stop, resume, lost session, killed process, wrong key, no secrets left on disk |
-| The same cases inside Docker                                         | Yes, plus tests of the isolation                                                                                                                           |
-| Real Office, Sites and Memory servers                                | Each harness wrote something, and all three found it                                                                                                       |
-| **Real models**                                                      | **Claude only**, with a login. Codex reached OpenAI but its plan had no quota left. There was no Gemini key                                                |
-| Amazon Bedrock                                                       | The requests look right against a stand-in. No call to AWS was made. Claude models only                                                                    |
-| Load, several servers                                                | No. One server with SQLite                                                                                                                                 |
-| Windows                                                              | No. macOS on Apple silicon, and Linux in Docker                                                                                                            |
+|                                                                      |                                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Real Claude, Codex and Antigravity programs against a scripted model | 15 shared cases each: streaming, images, tools, approvals, questions, failed tools, stop, resume, lost session, killed process, wrong key, no secrets left on disk                                                                       |
+| The same cases inside Docker                                         | Yes, plus tests of the isolation                                                                                                                                                                                                         |
+| Real Office, Sites and Memory servers                                | Each harness wrote something, and all three found it                                                                                                                                                                                     |
+| **Real models**                                                      | **Claude and Gemini**, with logins: conversations, images, and switching between the two. Codex reached OpenAI but its plan had no quota left. Gemini with an API key uses another Google program, which has only met the scripted model |
+| Amazon Bedrock                                                       | The requests look right against a stand-in. No call to AWS was made. Claude models only                                                                                                                                                  |
+| Load, several servers                                                | No. One server with SQLite                                                                                                                                                                                                               |
+| Windows                                                              | No. macOS on Apple silicon, and Linux in Docker                                                                                                                                                                                          |
 
-So before you ship, try one real turn with tools on each key you plan to offer. `HARNESS_TEST_LIVE=claude-haiku-5-5 pnpm vitest run live` does a small one on this machine's login.
+So before you ship, try one real turn with tools on each key you plan to offer. `HARNESS_TEST_LIVE=claude-haiku-5-5,gemini-4-hydrogen pnpm vitest run live` does a small one on this machine's login.
 
 ## Before you offer this to others
 
@@ -140,7 +142,7 @@ This is what we read on 24 December 2026, not legal advice.
 
 - **Anthropic**: a product for others must use API keys or a cloud provider, not claude.ai logins. Its terms say users bring their own key and that you may not resell usage, so ask Anthropic in writing before you host this with your own key. Do not call your product Claude Code.
 - **OpenAI**: use API keys. ChatGPT logins are for the person who owns them. Codex calls the interface we use experimental.
-- **Google**: we drive the program inside Google's Apache-2.0 Python package directly. Google does not promise that its protocol stays the same, so the version is pinned.
+- **Google**: a login may serve only the person who owns it, through Google's own unchanged program. That is what login mode does. With keys, we drive the program inside Google's Apache-2.0 Python package directly. Google does not promise that its protocol stays the same, so the version is pinned.
 - Claude Code is not open source. Build the sandbox image yourself and do not publish it.
 
 ## Develop
