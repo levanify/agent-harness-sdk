@@ -1,0 +1,14 @@
+packages:
+  - .
+onlyBuiltDependencies:
+  - bun
+overrides:
+  "@office/core": https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
+  "@office/ooxml": https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz
+  "@office/draw": https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz
+  "@office/sheet": https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-sheet-0.1.0.tgz
+  "@office/deck": https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-deck-0.1.0.tgz
+  "@office/doc": https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-doc-0.1.0.tgz
+  "@office/board": https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-board-0.1.0.tgz
+  "@office/table": https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-table-0.1.0.tgz
+  "@office/pdf": https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-pdf-0.1.0.tgz

@@ -10,7 +10,7 @@ import type {
   ViewTurn,
 } from "@levanify/harness-client";
 import { useImage } from "@levanify/harness-client/react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { harnessName } from "./names.ts";
@@ -20,12 +20,21 @@ type OnAnswer = (requestId: string, answer: Answer) => Promise<unknown>;
 type Pictures = { client: HarnessClient; conversation: string };
 
 export function Thread(
-  props: { view: View; models: Model[]; onAnswer: OnAnswer } & Partial<Pictures>,
+  props: {
+    view: View;
+    models: Model[];
+    onAnswer: OnAnswer;
+    empty: ReactNode;
+  } & Partial<Pictures>,
 ) {
-  const { view, models, onAnswer, client, conversation } = props;
+  const { view, models, onAnswer, empty, client, conversation } = props;
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const turns = useRef(0);
   useEffect(() => {
+    // A new message is always shown, wherever one was reading.
+    if (view.turns.length !== turns.current) follow.current = true;
+    turns.current = view.turns.length;
     if (follow.current) box.current?.scrollTo({ top: box.current.scrollHeight });
   }, [view]);
 
@@ -37,15 +46,7 @@ export function Thread(
         follow.current = scrollHeight - scrollTop - clientHeight < 80;
       }}
     >
-      {view.turns.length === 0 && (
-        <div className="empty">
-          <h2>One conversation, three harnesses.</h2>
-          <p>
-            Ask something, then change the model and carry on. Each lab's model runs in that lab's
-            own harness, and the next one is told what happened before.
-          </p>
-        </div>
-      )}
+      {view.turns.length === 0 && <div className="empty">{empty}</div>}
       <ol>
         {view.turns.map((turn, index) => (
           <Turn

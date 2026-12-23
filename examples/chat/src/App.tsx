@@ -133,6 +133,15 @@ export function App({ client }: { client: HarnessClient }) {
           view={chat.view}
           models={models}
           onAnswer={(request, answer) => attempt(() => chat.answer(request, answer))}
+          empty={
+            <>
+              <h2>One conversation, three harnesses.</h2>
+              <p>
+                Ask something, then change the model and carry on. Each lab's model runs in that
+                lab's own harness, and the next one is told what happened before.
+              </p>
+            </>
+          }
         />
         {failure && (
           <p className="problem" role="alert">

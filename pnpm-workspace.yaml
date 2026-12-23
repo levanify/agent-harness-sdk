@@ -1,5 +1,7 @@
 packages:
   - packages/*
   - examples/*
+  # Has its own lockfile: it also installs the Office packages, which nothing else here needs.
+  - "!examples/workbench"
 onlyBuiltDependencies:
   - esbuild

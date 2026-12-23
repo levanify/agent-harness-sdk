@@ -78,7 +78,7 @@ The stream picks up where it was after a lost connection or a reload. The [examp
 
 To run it inside your own Node server, use `createHarnessServer` from `@levanify/harness-server`, or `Engine` from `@levanify/harness-core` with your own storage. The packages are not on npm yet. `pnpm build` and `pnpm pack` in each package make files you can install.
 
-## Office, Sites and Memory
+## Office, Sites, Memory and Brain
 
 Connect a server once and all three harnesses use it, with the same tools and the same data:
 
@@ -92,8 +92,13 @@ await client.putConnection("office", {
 |                                                                  | Address when it runs on this machine | Key                       |
 | ---------------------------------------------------------------- | ------------------------------------ | ------------------------- |
 | [Agent Office SDK](https://github.com/levanify/agent-office-sdk) | `http://localhost:4100/mcp`          | Settings, Agents and apps |
-| Agent Sites SDK                                                  | `http://localhost:8787/mcp`          | Agents page               |
-| Agent Memory SDK                                                 | `http://127.0.0.1:7490/mcp`          | Its owner key             |
+| [Agent Sites SDK](https://github.com/levanify/agent-sites-sdk)   | `http://localhost:8787/mcp`          | Agents page               |
+| [Agent Memory SDK](https://github.com/levanify/agent-memory-sdk) | `http://127.0.0.1:7490/mcp`          | Its owner key             |
+| [Agent Brain SDK](https://github.com/levanify/agent-brain-sdk)   | `http://127.0.0.1:4747/mcp`          | A member's key            |
+
+The [workbench](examples/workbench) is one app on all of them, with what the models make next to the chat:
+
+![The workbench: Gemini made slides whose numbers are linked to a spreadsheet that Claude made](docs/images/workbench.jpg)
 
 Servers on a private network must be named in `HARNESS_TRUSTED_HOSTS`, for example `localhost:4100`. Any other remote MCP server works the same way. `trusted: true` runs a server's tools without asking. `connections` on a conversation limits it to some of them.
 
@@ -130,7 +135,7 @@ Another sandbox (E2B, Modal, AgentCore and so on) fits if it can run the image a
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Real Claude, Codex and Antigravity programs against a scripted model | 15 shared cases each: streaming, images, tools, approvals, questions, failed tools, stop, resume, lost session, killed process, wrong key, no secrets left on disk                                                                       |
 | The same cases inside Docker                                         | Yes, plus tests of the isolation                                                                                                                                                                                                         |
-| Real Office, Sites and Memory servers                                | Each harness wrote something, and all three found it                                                                                                                                                                                     |
+| Real Office, Sites, Memory and Brain servers                         | Each harness wrote something in each, and all three found it. With real models: Claude and Gemini worked on the same files, site, memory and notes in the workbench                                                                      |
 | **Real models**                                                      | **Claude and Gemini**, with logins: conversations, images, and switching between the two. Codex reached OpenAI but its plan had no quota left. Gemini with an API key uses another Google program, which has only met the scripted model |
 | Amazon Bedrock                                                       | The requests look right against a stand-in. No call to AWS was made. Claude models only                                                                                                                                                  |
 | Load, several servers                                                | No. One server with SQLite                                                                                                                                                                                                               |

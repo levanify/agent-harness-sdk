@@ -4,11 +4,13 @@ import { antigravityHarness, claudeHarness, codexHarness } from "../src/index.ts
 import { resultIn, setup, toolsIn } from "./setup.ts";
 
 /**
- * Real Office, Sites and Memory servers, reached by all three real harnesses. Give their addresses
- * and keys as JSON: {"office":{"url":"http://localhost:4100/mcp","key":"..."},"sites":...}
+ * Real Office, Sites, Memory and Brain servers, reached by all three real harnesses. Give their
+ * addresses and keys as JSON: {"office":{"url":"http://localhost:4100/mcp","key":"..."},"sites":...}
  */
-const servers: Partial<Record<"office" | "sites" | "memory", { url: string; key: string }>> =
-  JSON.parse(process.env.HARNESS_TEST_SIBLINGS ?? "{}");
+type Sibling = "office" | "sites" | "memory" | "brain";
+const servers: Partial<Record<Sibling, { url: string; key: string }>> = JSON.parse(
+  process.env.HARNESS_TEST_SIBLINGS ?? "{}",
+);
 const mcpServers: McpServer[] = Object.entries(servers).map(([name, { url, key }]) => ({
   name,
   url,
@@ -21,6 +23,10 @@ const cases = {
   office: ['create {"type":"document","title":"$","changeId":"g1-$"}', 'search {"query":"$"}'],
   sites: ['create_site {"name":"$"}', "list_sites {}"],
   memory: ['remember {"text":"The marker is $."}', 'recall {"query":"$"}'],
+  brain: [
+    'feed {"items":[{"key":"note:$","kind":"note","title":"$","text":"The marker is $."}]}',
+    'search {"query":"$"}',
+  ],
 } as const;
 const order: HarnessId[] = ["claude", "codex", "antigravity"];
 

@@ -1,0 +1,191 @@
+/* Office brings its own look. In a layer, the chat's rules for plain elements lose against it. */
+@layer chat, office;
+@import "../../chat/src/style.css" layer(chat);
+
+@layer office {
+  #pane-office * {
+    box-sizing: revert;
+    margin: revert;
+  }
+  #pane-office :is(button, select, input, textarea, ul, ol, h1, h2, h3, small, pre) {
+    all: revert;
+  }
+}
+
+.workbench {
+  display: grid;
+  grid-template-columns: minmax(22rem, 30rem) minmax(0, 1fr);
+  height: 100dvh;
+}
+.workbench main > header {
+  padding: 0.75rem 1.25rem 0.25rem;
+}
+.workbench main > header select {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.workbench .thread {
+  padding: 0 1.25rem;
+}
+.workbench .composer {
+  padding: 0 1.25rem 1.25rem 3.5rem;
+}
+.workbench .composer::before {
+  left: 1.75rem;
+}
+.workbench .controls {
+  flex-wrap: wrap;
+}
+/* Always takes its line. Otherwise the message box would jump when the model changes. */
+.workbench .next {
+  order: 1;
+  flex: 0 0 100%;
+  min-height: 1.4rem;
+}
+.workbench .controls > button {
+  margin-left: auto;
+}
+.workbench .composer::before {
+  bottom: 4.6rem;
+}
+.workbench .empty {
+  padding: 8vh 0 0 2.25rem;
+}
+.ideas {
+  display: grid;
+  gap: 0.6rem;
+}
+.ideas button {
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  text-align: left;
+}
+
+.things {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  border-left: 1px solid var(--edge);
+}
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.6rem 0.75rem 0;
+}
+/* The line under a tab has the colour of the harness that was there last. */
+.tabs button {
+  padding: 0.4rem 1rem;
+  border: 0;
+  border-bottom: 4px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--soft);
+}
+.tabs button[data-harness] {
+  border-bottom-color: var(--cord);
+}
+.tabs button[aria-selected="true"] {
+  background: var(--sheet);
+  color: var(--ink);
+  font-weight: 600;
+}
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--sheet);
+}
+.pane[hidden] {
+  display: none;
+}
+.pane > :last-child {
+  flex: 1;
+  min-height: 0;
+}
+.pane iframe {
+  width: 100%;
+  border: 0;
+  background: white;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0.9rem;
+  color: var(--soft);
+}
+.bar a {
+  margin-left: auto;
+}
+.things a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.nothing {
+  max-width: 28rem;
+  padding: 18vh 2rem;
+  margin: 0 auto;
+  color: var(--soft);
+}
+.page {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  padding: 1.75rem 2rem;
+  overflow: auto;
+}
+.page > * {
+  max-width: 42rem;
+}
+.facts {
+  display: grid;
+  gap: 0.9rem;
+}
+.brain {
+  display: grid;
+  grid-template-columns: 17rem minmax(0, 1fr);
+}
+.brain nav {
+  padding: 1.5rem 0.75rem;
+  overflow: auto;
+}
+.brain nav h3 {
+  padding: 0 0.8rem 0.4rem;
+  font-size: 1rem;
+}
+.brain nav ul {
+  margin-bottom: 1.5rem;
+}
+.brain nav .note {
+  padding: 0 0.8rem;
+}
+.brain nav button {
+  width: 100%;
+  text-align: left;
+}
+.brain nav button[aria-current] {
+  background: var(--ground);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (max-width: 860px) {
+  .workbench {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 60dvh 60dvh;
+    height: auto;
+  }
+  /* Send is on a line of its own here, below the model that the line leads to. */
+  .workbench .composer::before {
+    bottom: 7.45rem;
+  }
+  .things {
+    border: 0;
+    border-top: 1px solid var(--edge);
+  }
+  .brain {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+}
