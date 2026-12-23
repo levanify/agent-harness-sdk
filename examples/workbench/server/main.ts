@@ -130,4 +130,4 @@ for (const [name, { url, key }] of Object.entries(services)) {
     trusted: true,
   });
 }
-console.log(`\nOpen ${address("app")}\nStop with Ctrl+C. Delete ${home} to start over.`);
+console.log(`\nOpen ${address("app")}\nStop with Ctrl+C.`);

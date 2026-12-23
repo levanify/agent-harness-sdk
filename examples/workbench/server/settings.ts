@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-/** Everything the workbench keeps: databases, keys and logs. Delete it to start over. */
+/** Everything the workbench keeps: keys, files and logs, but not Office's database. */
 export const home = resolve(import.meta.dirname, "../.data");
 export const root = resolve(import.meta.dirname, "..");
 

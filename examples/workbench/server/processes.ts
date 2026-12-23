@@ -51,14 +51,14 @@ export function docker(...args: string[]): { ok: boolean; output: string } {
   return { ok: status === 0, output: `${stdout ?? ""}${stderr ?? ""}`.trim() };
 }
 
-/** An empty Postgres for Office, kept between runs. */
+/** A Postgres for Office, kept between runs. Its data goes when the container is removed with `-v`. */
 export async function database(name: string, port: number, password: string): Promise<void> {
   if (!docker("start", name).ok) {
     const made = docker(
       ...["run", "--detach", "--name", name, "--publish", `127.0.0.1:${port}:5432`],
       ...["--env", "POSTGRES_USER=office_owner", "--env", "POSTGRES_DB=office"],
       ...["--env", `POSTGRES_PASSWORD=${password}`],
-      ...["--volume", `${name}:/var/lib/postgresql/data`, "postgres:16"],
+      "postgres:16",
     );
     if (!made.ok) throw new Error(`Office needs Docker for its database. ${made.output}`);
   }
