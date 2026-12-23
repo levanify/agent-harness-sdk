@@ -1,0 +1,20 @@
+{
+  "name": "@levanify/harness-server",
+  "version": "0.1.0",
+  "description": "Self-hosted HTTP server: sessions, streaming, keys, approvals.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.13",
+    "@levanify/harness-adapters": "workspace:*",
+    "@levanify/harness-core": "workspace:*",
+    "hono": "5.0.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "4.23.16"
+  }
+}

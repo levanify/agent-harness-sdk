@@ -1,0 +1,50 @@
+import http from "node:http";
+
+/** A remote MCP server with one tool, `add`, that wants a bearer token. */
+export async function startMockMcp(token: string) {
+  const calls: { name: string; authorization: string | undefined }[] = [];
+  const server = http.createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const { authorization } = request.headers;
+    if (authorization !== `Bearer ${token}`) return void response.writeHead(401).end();
+    if (request.method !== "POST") return void response.writeHead(405).end();
+    const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
+    if (id === undefined) return void response.writeHead(202).end();
+    let result: object = {};
+    if (method === "initialize") {
+      const { protocolVersion } = params;
+      result = {
+        protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: "probe", version: "1" },
+      };
+    } else if (method === "tools/list") {
+      const number = { type: "number" };
+      const inputSchema = {
+        type: "object",
+        properties: { a: number, b: number },
+        required: ["a", "b"],
+      };
+      result = { tools: [{ name: "add", description: "Adds two numbers", inputSchema }] };
+    } else if (method === "tools/call") {
+      calls.push({ name: params.name, authorization });
+      result = {
+        content: [{ type: "text", text: `sum=${params.arguments.a + params.arguments.b}` }],
+      };
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as { port: number };
+  return {
+    host: `127.0.0.1:${port}`,
+    url: `http://127.0.0.1:${port}/mcp`,
+    calls,
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}

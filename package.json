@@ -1,0 +1,25 @@
+{
+  "name": "agent-harness-sdk",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@10.11.1",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "install-antigravity": "node packages/harnesses/src/install-antigravity.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "@types/node": "^22.20.8",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@levanify/harness-adapters",
+  "version": "0.1.0",
+  "description": "Claude Agent SDK, Codex app-server and Antigravity behind one interface.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.357",
+    "@levanify/harness-core": "workspace:*",
+    "@openai/codex": "0.180.0",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,245 @@
+import { lookup as resolve } from "node:dns";
+import http from "node:http";
+import https from "node:https";
+import { BlockList, isIP, type LookupFunction } from "node:net";
+import { type Credential, type Gateway, HarnessError } from "@levanify/harness-core";
+
+type Upstream = {
+  base: URL;
+  headers: Record<string, string>;
+  /** Paths under `base` that a harness needs. Null for a server with one fixed address. */
+  paths: RegExp | null;
+};
+
+export type GatewayOptions = {
+  /** `host:port` of servers that may be on a private network, such as `localhost:4100`. */
+  trustedHosts?: readonly string[];
+};
+
+export type RunningGateway = Gateway & { port: number; close(): Promise<void> };
+
+/**
+ * Stands between every harness and the outside. A harness gets addresses with a throwaway token;
+ * the real keys are added here. So commands a model runs, files a harness writes and anything that
+ * reads its memory find nothing worth taking once the session is over.
+ */
+export async function startGateway(options: GatewayOptions = {}): Promise<RunningGateway> {
+  const trusted = new Set(options.trustedHosts ?? []);
+  const grants = new Map<string, Map<string, Upstream>>();
+  const server = http.createServer((request, response) => {
+    const [, token = "", name = "", rest = ""] =
+      /^\/([^/]+)\/([^/?]+)(.*)$/.exec(request.url ?? "") ?? [];
+    const upstream = grants.get(token)?.get(name);
+    const target = upstream && targetOf(upstream, rest);
+    if (!target) return refuse(response, 404, "Not available through this gateway.");
+    forward(request, response, target, upstream.headers, trusted.has(hostOf(target)));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const address = server.address();
+  if (typeof address !== "object" || !address) throw new Error("The gateway has no port.");
+  const { port } = address;
+
+  return {
+    port,
+    async grant(credential, servers) {
+      const token = crypto.randomUUID();
+      const upstreams = new Map<string, Upstream>();
+      const model = upstreamFor(credential);
+      if (model) {
+        checkUrl(model.base, trusted);
+        upstreams.set("model", model);
+      }
+      for (const server of servers) {
+        const base = parseUrl(server.url);
+        checkUrl(base, trusted);
+        upstreams.set(`mcp-${server.name}`, { base, headers: server.headers ?? {}, paths: null });
+      }
+      grants.set(token, upstreams);
+      const root = `http://127.0.0.1:${port}/${token}`;
+      return {
+        access:
+          credential.type === "login"
+            ? { type: "login" }
+            : {
+                type: "api",
+                provider: credential.type,
+                baseUrl: `${root}/model`,
+                ...(credential.type === "bedrock" && { region: credential.region }),
+              },
+        mcpServers: servers.map(({ name }) => ({ name, url: `${root}/mcp-${name}` })),
+        revoke: () => grants.delete(token),
+      };
+    },
+    close: () =>
+      new Promise((done) => {
+        server.close(() => done());
+        server.closeAllConnections();
+      }),
+  };
+}
+
+function upstreamFor(credential: Credential): Upstream | undefined {
+  switch (credential.type) {
+    case "anthropic":
+      return {
+        base: parseUrl(credential.baseUrl ?? "https://api.anthropic.com"),
+        headers: { "x-api-key": credential.apiKey },
+        paths: /^\/v1\/(messages|models)(\/|$)/,
+      };
+    case "openai":
+      return {
+        base: parseUrl(credential.baseUrl ?? "https://api.openai.com/v1"),
+        headers: { authorization: `Bearer ${credential.apiKey}` },
+        paths: /^\/(responses|models)(\/|$)/,
+      };
+    case "gemini":
+      return {
+        base: parseUrl(credential.baseUrl ?? "https://generativelanguage.googleapis.com"),
+        headers: { "x-goog-api-key": credential.apiKey },
+        paths: /^\/v1(alpha|beta)?\/(models|cachedContents)(\/|$)/,
+      };
+    case "bedrock":
+      if (!/^[a-z]{2}(-[a-z]+)+-\d$/.test(credential.region)) {
+        throw new HarnessError("invalid", `"${credential.region}" is not an AWS region.`);
+      }
+      return {
+        base: new URL(`https://bedrock-runtime.${credential.region}.amazonaws.com`),
+        headers: { authorization: `Bearer ${credential.apiKey}` },
+        paths: /^\/model\//,
+      };
+    case "login":
+      return undefined;
+  }
+}
+
+function parseUrl(text: string): URL {
+  if (!URL.canParse(text)) throw new HarnessError("invalid", `"${text}" is not a URL.`);
+  return new URL(text);
+}
+
+const hostOf = (url: URL) =>
+  `${url.hostname}:${url.port || (url.protocol === "https:" ? 443 : 80)}`;
+
+function checkUrl(url: URL, trusted: ReadonlySet<string>): void {
+  if (trusted.has(hostOf(url)) && /^https?:$/.test(url.protocol)) return;
+  if (url.protocol !== "https:" || isPrivate(url.hostname)) {
+    throw new HarnessError(
+      "invalid",
+      `${url.origin} is not allowed: use a public https address. The operator of this server can trust a private host.`,
+    );
+  }
+}
+
+/** The address to call, or undefined if a harness has no business there. */
+function targetOf({ base, paths }: Upstream, rest: string): URL | undefined {
+  if (!paths) return rest === "" || rest === "/" ? base : undefined;
+  const prefix = base.pathname.replace(/\/$/, "");
+  const url = new URL(base.origin + prefix + rest);
+  if (!url.pathname.startsWith(prefix) || !paths.test(url.pathname.slice(prefix.length)))
+    return undefined;
+  return url;
+}
+
+const hopByHop = new Set([
+  "connection",
+  "host",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+/** What a harness sends as its own credential: a placeholder, or someone else's key. */
+const credentials = new Set(["authorization", "x-api-key", "x-goog-api-key", "api-key", "cookie"]);
+
+function forward(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  target: URL,
+  secrets: Record<string, string>,
+  trusted: boolean,
+): void {
+  const headers: http.OutgoingHttpHeaders = {};
+  for (const [name, value] of Object.entries(request.headers)) {
+    if (!hopByHop.has(name) && !credentials.has(name)) headers[name] = value;
+  }
+  for (const [name, value] of Object.entries(secrets)) headers[name.toLowerCase()] = value;
+
+  const outgoing = (target.protocol === "https:" ? https : http).request(
+    target,
+    { method: request.method, headers, ...(!trusted && { lookup: publicLookup }) },
+    (incoming) => {
+      const status = incoming.statusCode ?? 502;
+      if (status >= 300 && status < 400 && status !== 304) {
+        // A harness would follow this around the gateway.
+        incoming.resume();
+        return refuse(response, 502, "The server answered with a redirect. Use its final address.");
+      }
+      const answer = Object.entries(incoming.headers).filter(
+        ([name]) => !hopByHop.has(name) && name !== "set-cookie",
+      );
+      response.writeHead(status, Object.fromEntries(answer));
+      incoming.pipe(response);
+      incoming.on("error", () => response.destroy());
+    },
+  );
+  outgoing.on("error", () => {
+    if (response.headersSent) response.destroy();
+    else refuse(response, 502, `Could not reach ${target.host}.`);
+  });
+  response.on("close", () => outgoing.destroy());
+  request.pipe(outgoing);
+}
+
+function refuse(response: http.ServerResponse, status: number, message: string): void {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify({ error: { type: "gateway_error", message } }));
+}
+
+/** Checks the address that is then connected to, so a name cannot change its mind in between. */
+const publicLookup: LookupFunction = (hostname, options, callback) => {
+  resolve(hostname, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error, "", 0);
+    const blocked = addresses.some(({ address }) => isPrivate(address));
+    const [first] = addresses;
+    if (blocked || !first) return callback(new Error("Private address"), "", 0);
+    if (options.all) callback(null, addresses);
+    else callback(null, first.address, first.family);
+  });
+};
+
+const privateAddresses = new BlockList();
+for (const [network, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["224.0.0.0", 3],
+] as const) {
+  privateAddresses.addSubnet(network, prefix, "ipv4");
+}
+const globalUnicast = new BlockList();
+globalUnicast.addSubnet("2000::", 3, "ipv6");
+// Ranges that carry an IPv4 address inside.
+const translated = new BlockList();
+translated.addSubnet("2002::", 16, "ipv6");
+translated.addSubnet("2001::", 32, "ipv6");
+
+function isPrivate(host: string): boolean {
+  const address = host.replace(/^\[|\]$/g, "");
+  switch (isIP(address)) {
+    case 4:
+      return privateAddresses.check(address, "ipv4");
+    case 6:
+      return !globalUnicast.check(address, "ipv6") || translated.check(address, "ipv6");
+    default:
+      return address === "localhost" || address.endsWith(".localhost");
+  }
+}

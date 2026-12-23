@@ -1,0 +1,26 @@
+{
+  "name": "@levanify/harness-client",
+  "version": "0.1.0",
+  "description": "Browser and Node client with resumable streaming, plus a React hook.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./react": "./src/react.ts"
+  },
+  "dependencies": {
+    "@levanify/harness-core": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": ">=19"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "react": "19.3.1"
+  }
+}
