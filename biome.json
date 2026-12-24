@@ -15,9 +15,47 @@
   },
   "linter": {
     "rules": {
+      "correctness": {
+        "useImportExtensions": "error"
+      },
+      "nursery": {
+        "noFloatingPromises": "error",
+        "noMisusedPromises": "error",
+        "useExhaustiveSwitchCases": "error"
+      },
       "style": {
-        "noDescendingSpecificity": "off"
+        "noDescendingSpecificity": "off",
+        "noNonNullAssertion": "error",
+        "noEnum": "error",
+        "noParameterProperties": "error"
+      },
+      "suspicious": {
+        "noImportCycles": "error",
+        "noExplicitAny": "error"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/core/src/**", "packages/client/src/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "error",
+            "noProcessGlobal": "error"
+          },
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "Buffer": "This also runs in browsers and edge workers. Use Uint8Array, atob or btoa."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
