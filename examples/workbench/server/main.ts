@@ -75,19 +75,19 @@ app.post("/api/conversations/:id/messages", async (c) => {
 
 async function remember(id: string, turnId: string, user: string): Promise<void> {
   const said: string[] = [];
-  let external = false;
   for await (const event of client.events(id)) {
     if (event.turnId !== turnId) continue;
     if (event.type === "item.completed") {
       const { item } = event;
       if (item.type === "message" && item.role === "assistant") said.push(item.text);
-      // Brain holds mail and notes of others, which must not become facts about the user.
-      if (item.type === "tool" && item.server === "brain") external = true;
+      // What the company knows stays in Brain alone. From a copy in Memory, the model would go on
+      // telling the old price after a colleague has changed it, without looking.
+      if (item.type === "tool" && item.server === "brain") return;
     }
     if (event.type === "turn.ended") break;
   }
   if (user.trim() && said.length > 0)
-    await memoryOf(id).save({ user, assistant: said.join("\n\n"), turn: turnId, external });
+    await memoryOf(id).save({ user, assistant: said.join("\n\n"), turn: turnId });
 }
 
 app.get("/api/brain/:id", async (c) => c.json(await openInBrain(c.req.param("id"))));
