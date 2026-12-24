@@ -1,7 +1,7 @@
-import type { HarnessClient, NewKey, SavedConnection, SavedKey } from "@levanify/harness-client";
+import type { ApiKey, HarnessClient, SavedConnection, SavedKey } from "@levanify/harness-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const providers: Record<NewKey["type"], string> = {
+const providers: Record<ApiKey["type"], string> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
   gemini: "Google Gemini",
@@ -17,7 +17,7 @@ export function Settings({ client, onClose }: { client: HarnessClient; onClose()
   const dialog = useRef<HTMLDialogElement>(null);
   const [keys, setKeys] = useState<SavedKey[]>([]);
   const [connections, setConnections] = useState<SavedConnection[]>([]);
-  const [type, setType] = useState<NewKey["type"]>("anthropic");
+  const [type, setType] = useState<ApiKey["type"]>("anthropic");
   const [connection, setConnection] = useState({ name: "", url: "" });
   const [problem, setProblem] = useState<string>();
 
@@ -88,7 +88,7 @@ export function Settings({ client, onClose }: { client: HarnessClient; onClose()
           <select
             aria-label="Provider"
             value={type}
-            onChange={({ target }) => setType(target.value as NewKey["type"])}
+            onChange={({ target }) => setType(target.value as ApiKey["type"])}
           >
             {Object.entries(providers).map(([id, label]) => (
               <option key={id} value={id}>

@@ -14,8 +14,8 @@ import { Thread } from "./Thread.tsx";
 const fromUrl = () => location.hash.slice(1) || undefined;
 
 export function App({ client }: { client: HarnessClient }) {
-  const [models, setModels] = useState<Model[]>([]);
-  const [tools, setTools] = useState<ToolAccess[]>(["mcp"]);
+  const [models, setModels] = useState<readonly Model[]>([]);
+  const [tools, setTools] = useState<readonly ToolAccess[]>(["mcp"]);
   const [conversations, setConversations] = useState<ClientConversation[]>([]);
   const [id, setId] = useState(fromUrl);
   const [model, setModel] = useState(() => localStorage.getItem("model") ?? "");

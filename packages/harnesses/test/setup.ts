@@ -23,11 +23,17 @@ import { startMockModel } from "./mock-model.ts";
 export const KEY = "real-provider-key";
 export const MCP_TOKEN = "real-mcp-token";
 
-export const modelOf: Record<HarnessId, string> = {
+const modelOf: Record<HarnessId, string> = {
   claude: "claude-haiku-5-5",
   codex: "gpt-6-luna",
   antigravity: "gemini-4-hydrogen",
 };
+
+const credentials = (apiKey: string, url: string): Record<HarnessId, Credential> => ({
+  claude: { type: "anthropic", apiKey, baseUrl: url },
+  codex: { type: "openai", apiKey, baseUrl: `${url}/v1` },
+  antigravity: { type: "gemini", apiKey, baseUrl: url },
+});
 
 /** An engine with real harness programs, a scripted model and an MCP server. */
 export async function setup(harnesses: Harness[], trustedHosts: string[] = []) {
@@ -46,12 +52,7 @@ export async function setup(harnesses: Harness[], trustedHosts: string[] = []) {
       tools: ["mcp", "workspace"],
       folders: localFolders(root),
       mcpServers: async ({ id }) => connected.get(id) ?? [],
-      credential: async (harness): Promise<Credential> =>
-        harness === "claude"
-          ? { type: "anthropic", apiKey, baseUrl: model.url }
-          : harness === "codex"
-            ? { type: "openai", apiKey, baseUrl: `${model.url}/v1` }
-            : { type: "gemini", apiKey, baseUrl: model.url },
+      credential: async (harness) => credentials(apiKey, model.url)[harness],
     });
   let engine = start();
   const probe = { name: "probe", url: mcp.url, headers: { authorization: `Bearer ${MCP_TOKEN}` } };
@@ -89,7 +90,7 @@ export async function setup(harnesses: Harness[], trustedHosts: string[] = []) {
       on: {
         images?: Image[];
         request?(request: Request): Answer;
-        event?(event: HarnessEvent): void;
+        event?(event: HarnessEvent): void | Promise<void>;
       } = {},
     ): Promise<HarnessEvent[]> {
       const before = (await store.readLog(conversationId, 0)).at(-1)?.seq ?? 0;
@@ -102,7 +103,7 @@ export async function setup(harnesses: Harness[], trustedHosts: string[] = []) {
       for await (const event of engine.events(conversationId, before)) {
         if (event.turnId !== turnId) continue;
         events.push(event);
-        on.event?.(event);
+        await on.event?.(event);
         if (event.type === "request.opened" && on.request) {
           await engine.answer(conversationId, event.request.id, on.request(event.request));
         }

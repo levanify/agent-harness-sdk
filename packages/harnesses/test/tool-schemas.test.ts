@@ -17,6 +17,10 @@ it("writes several types as a choice, at any depth, and leaves data alone", () =
   expect(singleTypes({ properties: { type: { type: ["string", "null"] } } })).toEqual({
     properties: { type: { anyOf: [{ type: "string" }, { type: "null" }] } },
   });
+  // One that is called `default`, whose value would be data anywhere else.
+  expect(singleTypes({ properties: { default: { type: ["string"] } } })).toEqual({
+    properties: { default: { type: "string" } },
+  });
 });
 
 it("finds a tool list in a stream, however it is cut", async () => {

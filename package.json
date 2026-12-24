@@ -14,16 +14,16 @@
     "chat": "pnpm --filter @levanify/harness-example-chat dev",
     "build": "pnpm --filter './packages/*' build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "biome check .",
+    "lint": "biome check --error-on-warnings . && knip",
     "format": "biome check --write .",
     "test": "vitest run",
-    "test:sandbox": "HARNESS_TEST_SANDBOX=1 vitest run packages/harnesses/test/sandbox",
+    "test:sandbox": "pnpm build-sandbox && HARNESS_TEST_SANDBOX=1 vitest run packages/harnesses/test/sandbox",
     "check": "pnpm lint && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
-    "@modelcontextprotocol/server": "2.6.0",
     "@types/node": "^22.20.8",
+    "knip": "6.58.0",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   }

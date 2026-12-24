@@ -10,13 +10,13 @@ import type {
   Store,
 } from "@levanify/harness-core";
 
-export function openDatabase(path: string): DatabaseSync {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(path);
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA synchronous = NORMAL;
-    PRAGMA foreign_keys = ON;
+/**
+ * Each step brings a database from the version before to its own, which is its place in the list.
+ * Never change a step that was released: add one.
+ */
+const steps = [
+  // Databases made before there were versions have these tables already.
+  `
     CREATE TABLE IF NOT EXISTS conversations (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, updated_at TEXT NOT NULL, data TEXT NOT NULL
     ) STRICT;
@@ -41,7 +41,26 @@ export function openDatabase(path: string): DatabaseSync {
       owner TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, sealed BLOB NOT NULL,
       PRIMARY KEY (owner, kind, name)
     ) STRICT;
+  `,
+];
+
+export function openDatabase(path: string): DatabaseSync {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  // A backup or another tool may hold the file for a moment.
+  const db = new DatabaseSync(path, { timeout: 5_000 });
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    PRAGMA foreign_keys = ON;
+    BEGIN IMMEDIATE;
   `);
+  const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
+  if (version > steps.length) {
+    db.close();
+    throw new Error(`${path} was written by a newer version of this server. Start that one.`);
+  }
+  for (const step of steps.slice(version)) db.exec(step);
+  db.exec(`PRAGMA user_version = ${steps.length}; COMMIT;`);
   return db;
 }
 
@@ -76,12 +95,14 @@ export function sqliteStore(db: DatabaseSync): Store {
     async deleteConversation(id) {
       db.prepare("DELETE FROM conversations WHERE id = ?").run(id);
     },
-    async listConversations(owner) {
+    async listConversations(owner, limit, after) {
       return db
-        .prepare(
-          "SELECT data FROM conversations WHERE owner = ? ORDER BY updated_at DESC LIMIT 200",
-        )
-        .all(owner)
+        .prepare(`
+          SELECT data FROM conversations
+          WHERE owner = ?1 AND (?2 IS NULL OR (updated_at, id) < (?2, ?3))
+          ORDER BY updated_at DESC, id DESC LIMIT ?4
+        `)
+        .all(owner, after?.updatedAt ?? null, after?.id ?? null, limit)
         .map((row) => JSON.parse(String(row.data)) as Conversation);
     },
     async append(conversationId, turnId, body) {

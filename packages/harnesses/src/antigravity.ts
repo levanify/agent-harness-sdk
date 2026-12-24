@@ -1,27 +1,34 @@
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import {
-  type FailureCode,
   type Harness,
   type HarnessSession,
+  type Item,
   type Prompt,
-  type Question,
   SessionLost,
   type SessionOptions,
+  type ToolCall,
   type ToolItem,
-  type ToolKind,
   type TurnContext,
   type TurnOutcome,
   type TurnResult,
   type Usage,
 } from "@levanify/harness-core";
 import { agyHarness } from "./agy.ts";
+import { defaultAntigravityBinary } from "./antigravity-binary.ts";
+import {
+  CommandResult,
+  type Hook,
+  Message,
+  type State,
+  type Step,
+  type ToolArgs,
+  type Total,
+} from "./antigravity-protocol.ts";
+import { failureFrom, tooLong, toolsOf } from "./google.ts";
 import { baseEnv, endGroup, spawnGroup } from "./process.ts";
-
-// biome-ignore lint/suspicious/noExplicitAny: shapes from Google's localharness.proto, pinned with the binary.
-type Json = any;
+import { client, crashed, noServer } from "./wire.ts";
 
 export type AntigravityOptions = {
   /** Google's `localharness` program. `install-antigravity` puts it in the default place. */
@@ -29,13 +36,6 @@ export type AntigravityOptions = {
   /** Something else already isolates this process, and its own sandbox cannot start inside it. */
   isolated?: boolean;
 };
-
-export const ANTIGRAVITY_VERSION = "0.1.24";
-export const defaultAntigravityBinary = join(
-  homedir(),
-  ".cache/agent-harness",
-  `localharness-${ANTIGRAVITY_VERSION}`,
-);
 
 export function antigravityHarness(options: AntigravityOptions = {}): Harness {
   const binary = options.binary ?? defaultAntigravityBinary;
@@ -52,15 +52,6 @@ export function antigravityHarness(options: AntigravityOptions = {}): Harness {
   };
 }
 
-const gone: TurnOutcome = {
-  result: {
-    status: "failed",
-    code: "harness",
-    message: "Antigravity stopped unexpectedly. Try again.",
-  },
-  usage: null,
-};
-
 class AntigravitySession implements HarnessSession {
   readonly id: string;
   readonly #socket: WebSocket;
@@ -71,6 +62,8 @@ class AntigravitySession implements HarnessSession {
   /** Usage is reported for the whole session. */
   #spent: Usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
   #stopping = false;
+  /** Servers it could not reach. It does not try again until it is started again. */
+  readonly #missing: readonly string[];
 
   static async start(
     options: SessionOptions,
@@ -83,13 +76,17 @@ class AntigravitySession implements HarnessSession {
     if (options.resume && !existsSync(join(storage, `${options.resume}.db`)))
       throw new SessionLost();
     const id = options.resume ?? crypto.randomUUID();
+    // One server that does not answer makes it give up on every turn, and it does not say which.
+    const tools = await Promise.all(options.mcpServers.map(({ url }) => toolsOf(url)));
+    const reachable = options.mcpServers.filter((_, index) => tools[index]);
+    const missing = options.mcpServers.filter((_, index) => !tools[index]).map(({ name }) => name);
 
     const child = spawnGroup(binary, [], options.workspace, baseEnv(options.home));
     child.stderr.resume();
     try {
       const greeting = Buffer.concat([
         field(1, storage),
-        field(4, Buffer.concat([field(1, "agent-harness-sdk"), field(2, "0.1.0")])),
+        field(4, Buffer.concat([field(1, client.name), field(2, client.version)])),
       ]);
       const size = Buffer.alloc(4);
       size.writeUInt32LE(greeting.length);
@@ -104,40 +101,48 @@ class AntigravitySession implements HarnessSession {
       });
       const ready = new Promise<void>((resolve, reject) => {
         socket.onmessage = ({ data }) => {
-          if (JSON.parse(String(data)).initializeConversationResponse) resolve();
+          if (messageIn(data).initializeConversationResponse) resolve();
         };
         socket.onclose = () => reject(new Error("Antigravity did not accept its configuration."));
       });
-      socket.send(JSON.stringify({ config: configFor(options, id, app, isolated) }));
+      const config = configFor({ ...options, mcpServers: reachable }, id, app, isolated);
+      socket.send(JSON.stringify({ config }));
       await ready;
-      return new AntigravitySession(id, socket, child);
+      return new AntigravitySession(id, socket, child, missing);
     } catch (error) {
       await endGroup(child);
       throw error;
     }
   }
 
-  private constructor(id: string, socket: WebSocket, child: ReturnType<typeof spawnGroup>) {
+  private constructor(
+    id: string,
+    socket: WebSocket,
+    child: ReturnType<typeof spawnGroup>,
+    missing: string[],
+  ) {
+    this.#missing = missing;
     this.id = id;
     this.#socket = socket;
     this.#child = child;
     socket.onmessage = ({ data }) => {
       try {
-        this.#hear(JSON.parse(String(data)));
+        this.#hear(messageIn(data));
       } catch (error) {
         console.error("Antigravity sent something unexpected.", error);
         socket.close();
       }
     };
-    socket.onclose = () => this.#end(gone);
+    socket.onclose = () => this.#end(crashed("Antigravity"));
   }
 
   run({ text, images }: Prompt, context: TurnContext): Promise<TurnOutcome> {
-    if (this.#socket.readyState !== WebSocket.OPEN) return Promise.resolve(gone);
+    if (this.#socket.readyState !== WebSocket.OPEN) return Promise.resolve(crashed("Antigravity"));
     return new Promise((resolve) => {
       this.#stopping = false;
       const reader = new AntigravityReader(context, this.#spent);
       this.#turn = { context, reader, end: resolve };
+      for (const name of this.#missing) context.notice(noServer(name));
       const media = images.map(({ mediaType, data }) => ({ media: { mimeType: mediaType, data } }));
       this.#send({ userInput: { parts: [...media, ...(text ? [{ text }] : [])] } });
     });
@@ -156,12 +161,14 @@ class AntigravitySession implements HarnessSession {
     if (this.#socket.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(message));
   }
 
-  #hear(message: Json): void {
-    if (message.callHookRequest) this.#answerHook(message.callHookRequest);
-    if (message.policyDecisionRequest) void this.#decide(message.policyDecisionRequest);
-    const step = message.stepUpdate;
+  #hear(message: Message): void {
+    const { callHookRequest: hook, policyDecisionRequest: policy, stepUpdate: step } = message;
+    if (hook) this.#answerHook(hook);
+    if (policy) void this.#decide(policy.requestId, policy.toolArgs);
     if (step?.state === "STATE_WAITING_FOR_USER" && step.questionsRequest)
-      void this.#question(step);
+      void this.#question(step, step.questionsRequest.questions);
+    // It says "Questions cancelled." in the model's name.
+    if (this.#stopping && step) return;
     const outcome = this.#turn?.reader.read(message);
     if (!outcome) return;
     // A halted turn looks like one that finished.
@@ -176,7 +183,7 @@ class AntigravitySession implements HarnessSession {
   }
 
   /** The harness waits for each of these. */
-  #answerHook({ requestId, type }: Json): void {
+  #answerHook({ requestId, type }: Hook): void {
     const result =
       type === "LIFECYCLE_HOOK_PRE_TOOL"
         ? { preToolResult: { decision: "ALLOW" } }
@@ -186,25 +193,13 @@ class AntigravitySession implements HarnessSession {
     this.#send({ callHookResponse: { requestId, ...result } });
   }
 
-  async #decide({ requestId, toolArgs }: Json): Promise<void> {
+  async #decide(requestId: string, args: ToolArgs): Promise<void> {
     const turn = this.#turn;
-    const { toolName: name, serverName: server, callId } = toolArgs;
-    const tool = describe(name, server);
-    // Asking the user a question needs no permission to ask it.
-    let allowed = name === "ask_question";
-    if (!allowed && turn) {
-      const answer = await turn.context
-        .ask({
-          type: "approval",
-          id: crypto.randomUUID(),
-          title: server ? `Use ${name} from ${server}` : `Use ${name}`,
-          ...tool,
-          input: parse(toolArgs.argumentsJson),
-        })
-        .catch(() => undefined);
-      allowed = answer?.type === "approval" && answer.decision !== "deny";
-    }
-    if (!allowed) turn?.reader.declined(callId);
+    const allowed =
+      // Asking the user a question needs no permission to ask it.
+      args.toolName === "ask_question" ||
+      (await turn?.context.approve(callFrom(args)).catch(() => false)) === true;
+    if (!allowed) turn?.reader.declined(args.callId);
     this.#send({
       policyDecisionResponse: {
         requestId,
@@ -214,47 +209,54 @@ class AntigravitySession implements HarnessSession {
     });
   }
 
-  async #question({ trajectoryId, stepIndex, questionsRequest }: Json): Promise<void> {
-    const questions: Question[] = questionsRequest.questions.map(
-      ({ multipleChoice }: Json, index: number) => ({
-        id: String(index),
-        text: multipleChoice.question,
-        multiple: multipleChoice.isMultiSelect ?? false,
-        options: (multipleChoice.choices ?? []).map((label: string) => ({ label })),
-      }),
-    );
-    const answer = await this.#turn?.context
-      .ask({ type: "question", id: crypto.randomUUID(), questions })
-      .catch(() => undefined);
-    if (answer?.type !== "question") {
+  async #question(
+    { trajectoryId, stepIndex }: Step,
+    asked: NonNullable<Step["questionsRequest"]>["questions"],
+  ): Promise<void> {
+    const questions = asked.map(({ multipleChoice }, index) => ({
+      id: String(index),
+      text: multipleChoice.question,
+      multiple: multipleChoice.isMultiSelect,
+      options: multipleChoice.choices.map((label) => ({ label })),
+    }));
+    const given = await this.#turn?.context.question(questions).catch(() => undefined);
+    if (!given) {
       this.#send({ questionResponse: { trajectoryId, stepIndex, cancelled: true } });
       return;
     }
     const answers = questions.map(({ id, options }) => {
-      const given = answer.answers[id] ?? [];
-      if (given.length === 0) return { unanswered: true };
+      const texts = given[id] ?? [];
+      if (texts.length === 0) return { unanswered: true };
       const labels = options.map(({ label }) => label);
-      const own = given.filter((text) => !labels.includes(text)).join(", ");
+      const own = texts.filter((text) => !labels.includes(text)).join(", ");
       return {
         multipleChoiceAnswer: {
-          selectedChoiceIndices: given
+          selectedChoiceIndices: texts
             .map((text) => labels.indexOf(text))
             .filter((index) => index >= 0),
           ...(own && { freeformResponse: own }),
         },
       };
     });
+    this.#turn?.reader.answered(JSON.stringify(given));
     this.#send({ questionResponse: { trajectoryId, stepIndex, response: { answers } } });
   }
 }
 
-/** Translates one turn. Kept apart from the process so that recorded streams can test it. */
-export class AntigravityReader {
+const messageIn = (data: unknown) => Message.parse(JSON.parse(String(data)));
+
+/** Translates one turn. */
+class AntigravityReader {
   readonly #turn: TurnContext;
   readonly #before: Usage;
   spent: Usage;
   readonly #tools = new Map<string, ToolItem>();
   readonly #texts = new Map<string, string>();
+  /**
+   * What it says is done. When its connection breaks it says so of the half that has arrived, and
+   * only then that there was an error, before it asks again.
+   */
+  readonly #done: Item[] = [];
 
   constructor(turn: TurnContext, before: Usage) {
     this.#turn = turn;
@@ -266,12 +268,19 @@ export class AntigravityReader {
     this.#finish(callId, "declined");
   }
 
-  read(message: Json): TurnOutcome | undefined {
+  /** It does not report the answers. It asks one question at a time. */
+  answered(output: string): void {
+    const asked = [...this.#tools.values()].find(({ name }) => name === "ask_question");
+    if (asked) this.#finish(asked.id, "completed", output);
+  }
+
+  read(message: Message): TurnOutcome | undefined {
     if (message.stepUpdate) this.#step(message.stepUpdate);
     if (message.callHookRequest) this.#hook(message.callHookRequest);
-    if (message.usageUpdate) this.#count(message.usageUpdate.total);
+    if (message.usageUpdate?.total) this.#count(message.usageUpdate.total);
     const state = message.trajectoryStateUpdate;
     if (state?.state !== "STATE_FULLY_IDLE" || state.parentTrajectoryId) return undefined;
+    this.#settle("completed");
     return {
       result: resultOf(state),
       usage: {
@@ -283,9 +292,11 @@ export class AntigravityReader {
   }
 
   /** Text and thinking. Tools are read from the hooks, which say more. */
-  #step(step: Json): void {
-    if (step.parentTrajectoryId || step.source !== "SOURCE_MODEL" || step.target !== "TARGET_USER")
-      return;
+  #step(step: Step): void {
+    if (step.parentTrajectoryId) return;
+    const broke = step.source === "SOURCE_SYSTEM" && step.state === "STATE_ERROR";
+    this.#settle(broke ? "interrupted" : "completed");
+    if (step.source !== "SOURCE_MODEL" || step.target !== "TARGET_USER") return;
     if (step.state === "STATE_ERROR") return;
     const id = `${step.trajectoryId}:${step.stepIndex}`;
     this.#stream(`${id}:thinking`, "reasoning", step.thinkingDelta);
@@ -297,7 +308,7 @@ export class AntigravityReader {
     }
   }
 
-  #stream(id: string, type: "message" | "reasoning", delta: string | undefined): void {
+  #stream(id: string, type: "message" | "reasoning", delta: string): void {
     if (!delta) return;
     const text = this.#texts.get(id);
     if (text === undefined) this.#turn.start(textItem(id, type, ""));
@@ -309,32 +320,28 @@ export class AntigravityReader {
     const text = this.#texts.get(id);
     if (text === undefined) return;
     this.#texts.delete(id);
-    this.#turn.complete(textItem(id, type, text), "completed");
+    this.#done.push(textItem(id, type, text));
   }
 
-  #hook({ type, preToolArgs, postToolArgs, onToolErrorArgs }: Json): void {
-    if (type === "LIFECYCLE_HOOK_PRE_TOOL") {
-      const { callId, toolName, serverName, argumentsJson } = preToolArgs;
-      const item: ToolItem = {
-        type: "tool",
-        id: callId,
-        ...describe(toolName, serverName),
-        input: parse(argumentsJson),
-      };
-      this.#tools.set(callId, item);
+  #settle(status: "completed" | "interrupted"): void {
+    for (const item of this.#done.splice(0)) this.#turn.complete(item, status);
+  }
+
+  #hook({ preToolArgs: before, postToolArgs: after, onToolErrorArgs: failed }: Hook): void {
+    if (before) {
+      this.#settle("completed");
+      const item: ToolItem = { type: "tool", id: before.callId, ...callFrom(before) };
+      this.#tools.set(item.id, item);
       this.#turn.start(item);
-    } else if (type === "LIFECYCLE_HOOK_POST_TOOL") {
-      const { callId, result, error } = postToolArgs;
-      const command = parse(result);
-      const isCommand = this.#tools.get(callId)?.kind === "command";
-      this.#finish(
-        callId,
-        error || (isCommand && command?.exit_code) ? "failed" : "completed",
-        error || (isCommand ? command?.combined_output : undefined) || result,
-      );
-    } else if (type === "LIFECYCLE_HOOK_ON_TOOL_ERROR") {
-      this.#finish(onToolErrorArgs?.callId, "failed", onToolErrorArgs?.errorMessage);
     }
+    if (after) {
+      const { callId, result, error } = after;
+      const isCommand = this.#tools.get(callId)?.kind === "command";
+      const command = isCommand ? CommandResult.safeParse(json(result)).data : undefined;
+      const status = error || command?.exit_code ? "failed" : "completed";
+      this.#finish(callId, status, error || command?.combined_output || result);
+    }
+    if (failed) this.#finish(failed.callId, "failed", failed.errorMessage);
   }
 
   #finish(callId: string, status: "completed" | "failed" | "declined", output?: string): void {
@@ -344,11 +351,11 @@ export class AntigravityReader {
     this.#turn.complete({ ...item, ...(output && { output }) }, status);
   }
 
-  #count(total: Json): void {
+  #count(total: Total): void {
     this.spent = {
-      inputTokens: Number(total.promptTokenCount ?? 0),
-      cachedInputTokens: Number(total.cachedContentTokenCount ?? 0),
-      outputTokens: Number(total.candidatesTokenCount ?? 0) + Number(total.thoughtsTokenCount ?? 0),
+      inputTokens: total.promptTokenCount,
+      cachedInputTokens: total.cachedContentTokenCount,
+      outputTokens: total.candidatesTokenCount + total.thoughtsTokenCount,
     };
   }
 }
@@ -356,55 +363,31 @@ export class AntigravityReader {
 const textItem = (id: string, type: "message" | "reasoning", text: string) =>
   type === "message" ? { type, id, role: "assistant" as const, text } : { type, id, text };
 
-const edits = new Set(["replace_file_content", "multi_replace_file_content", "write_to_file"]);
+/** Its hooks have other names for these than the ones it gives the model. */
+const edits = new Set(["create_file", "edit_file"]);
 
-function describe(
-  name: string,
-  server?: string,
-): { kind: ToolKind; name: string; server?: string } {
-  if (server) return { kind: "mcp", name, server };
-  return { kind: name === "run_command" ? "command" : edits.has(name) ? "edit" : "other", name };
-}
-
-function parse(json: string | undefined): Json {
-  try {
-    return JSON.parse(json ?? "");
-  } catch {
-    return json;
-  }
-}
-
-function resultOf({ error, errorCode, stopReason }: Json): TurnResult {
-  if (stopReason) {
-    return {
-      status: "failed",
-      code: "harness",
-      message: "Antigravity reached its limit for one turn.",
-    };
-  }
-  return error ? failureFrom(error, errorCode) : { status: "completed" };
-}
-
-/** `agy` has the code only in its text: "Error 400, Message: ..., Status: INVALID_ARGUMENT". */
-export function failureFrom(
-  error: string,
-  errorCode = /Status: (\w+)/.exec(error)?.[1] ?? "",
-): TurnResult {
-  const badKey: [FailureCode, string] = ["auth", "Google did not accept the key or login."];
-  const known: Record<string, [FailureCode, string]> = {
-    UNAUTHENTICATED: badKey,
-    PERMISSION_DENIED: badKey,
-    NOT_FOUND: ["invalid_request", "This key cannot use the model, or it does not exist."],
-    RESOURCE_EXHAUSTED: [
-      "rate_limit",
-      "Google's rate limit or quota was reached. Try again later.",
-    ],
-    INVALID_ARGUMENT: ["invalid_request", "Google refused the request."],
+function callFrom({ toolName: name, serverName: server, argumentsJson }: ToolArgs): ToolCall {
+  const input = json(argumentsJson);
+  if (server) return { kind: "mcp", name, server, input };
+  return {
+    kind: name === "run_command" ? "command" : edits.has(name) ? "edit" : "other",
+    name,
+    input,
   };
-  const [code, message] = /API key/i.test(error)
-    ? badKey
-    : (known[errorCode] ?? ["provider", "Google could not answer. Try again shortly."]);
-  return { status: "failed", code, message };
+}
+
+/** Text that is mostly JSON, or else the text. */
+function json(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+function resultOf({ error, errorCode, stopReason }: State): TurnResult {
+  if (stopReason) return tooLong("Antigravity");
+  return error ? failureFrom(error, errorCode) : { status: "completed" };
 }
 
 function configFor(
@@ -412,7 +395,7 @@ function configFor(
   id: string,
   appDataDir: string,
   isolated: boolean,
-): Json {
+): object {
   if (options.access.type !== "api") throw new Error("Antigravity needs a Gemini API key.");
   const on = { enabled: true };
   return {

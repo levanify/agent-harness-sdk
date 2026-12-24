@@ -1,7 +1,9 @@
 import type {
-  Answer,
+  Answers,
+  ApiKey,
   Conversation,
   ConversationSettings,
+  Credential,
   Effort,
   HarnessId,
   Image,
@@ -10,30 +12,16 @@ import type {
   LogEvent,
   LogEventBody,
   McpServer,
-  Request,
-  TurnResult,
-  Usage,
+  Question,
+  ToolCall,
+  TurnOutcome,
 } from "./contracts.ts";
-
-/** What pays for a turn. Real values stay in the engine and the gateway; no harness sees them. */
-export type Credential =
-  | { type: "anthropic"; apiKey: string; baseUrl?: string }
-  | { type: "openai"; apiKey: string; baseUrl?: string }
-  | { type: "gemini"; apiKey: string; baseUrl?: string }
-  /** An Amazon Bedrock API key. */
-  | { type: "bedrock"; apiKey: string; region: string }
-  /** The harness's own login on this machine. Only for the person who owns that login. */
-  | { type: "login" };
 
 /** How a harness reaches its model: through the gateway, or with its own login. */
 export type ModelAccess =
-  | {
-      type: "api";
-      provider: "anthropic" | "openai" | "gemini" | "bedrock";
-      /** Works only for this session. Any key sent with it is ignored. */
-      baseUrl: string;
-      region?: string;
-    }
+  /** `baseUrl` works only for this session. Any key sent with it is ignored. */
+  | { type: "api"; provider: Exclude<ApiKey["type"], "bedrock">; baseUrl: string }
+  | { type: "api"; provider: "bedrock"; baseUrl: string; region: string }
   | { type: "login" };
 
 export type SessionOptions = Pick<ConversationSettings, "instructions" | "tools"> & {
@@ -57,15 +45,18 @@ export type TurnContext = {
   delta(itemId: string, delta: string): void;
   /** The whole item. Replaces anything streamed. */
   complete(item: Item, status: ItemStatus): void;
-  /** Waits for a policy decision or a person. Rejects when the turn is stopped. */
-  ask(request: Request): Promise<Answer>;
+  /**
+   * Whether the tool may run, by policy or because the user says so. `reason` is the harness's own
+   * words for it. Rejects when the turn is stopped.
+   */
+  approve(call: ToolCall, reason?: string): Promise<boolean>;
+  /** The user's answers. Rejects when the turn is stopped. */
+  question(questions: Question[]): Promise<Answers>;
   notice(message: string): void;
 };
 
 /** Images come before the text, in the order the text refers to them. Either may be empty. */
 export type Prompt = { text: string; images: readonly Image[] };
-
-export type TurnOutcome = { result: TurnResult; usage: Usage | null };
 
 /** One native session, able to run one turn at a time. */
 export interface HarnessSession {
@@ -98,19 +89,29 @@ export type Binding = {
   seenSeq: number;
   /** Of the credential, instructions and tools. A change in any of them needs a new session. */
   fingerprint: string;
+  /** Tools that were running when its last turn was stopped. It does not know how they ended. */
+  unsettled?: string[];
 };
 
+/** Where a page of conversations ended: its last one. */
+export type PageEnd = Pick<Conversation, "updatedAt" | "id">;
+
+/** Keeps conversations. Another one is right when it passes `test/store-contract.ts`. */
 export interface Store {
   createConversation(conversation: Conversation): Promise<void>;
   getConversation(id: string): Promise<Conversation | undefined>;
+  /** Does nothing when there is no such conversation. */
   updateConversation(
     id: string,
     change: Partial<Omit<Conversation, "id" | "owner">>,
   ): Promise<void>;
+  /** With its log, images and bindings. */
   deleteConversation(id: string): Promise<void>;
-  listConversations(owner: string): Promise<Conversation[]>;
-  /** Gives the event the conversation's next `seq`. */
+  /** By `updatedAt` and then `id`, both falling, from the one that comes after `after`. */
+  listConversations(owner: string, limit: number, after?: PageEnd): Promise<Conversation[]>;
+  /** Gives the event the conversation's next `seq`, from 1. */
   append(conversationId: string, turnId: string, body: LogEventBody): Promise<LogEvent>;
+  /** In order of `seq`, without `after` itself. */
   readLog(conversationId: string, after: number): Promise<LogEvent[]>;
   /** Kept as long as the conversation. */
   putImage(conversationId: string, id: string, image: Image): Promise<void>;

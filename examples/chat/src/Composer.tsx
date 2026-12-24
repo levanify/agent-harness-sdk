@@ -5,7 +5,7 @@ import { harnessName } from "./names.ts";
 const MAX_IMAGES = 5;
 
 export function Composer(props: {
-  models: Model[];
+  models: readonly Model[];
   chosen: Model | undefined;
   previous: HarnessId | undefined;
   running: boolean;

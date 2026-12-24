@@ -1,5 +1,6 @@
+import { lookup } from "node:dns/promises";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import net, { type AddressInfo } from "node:net";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type RunningGateway, startGateway } from "../src/index.ts";
 
@@ -7,7 +8,7 @@ const seen: { url: string | undefined; headers: http.IncomingHttpHeaders }[] = [
 const upstream = http.createServer(({ url, headers }, response) => {
   seen.push({ url, headers });
   if (url?.includes("redirect")) response.writeHead(302, { location: "http://127.0.0.1:1/" }).end();
-  else response.writeHead(200, { "set-cookie": "a=b" }).end("fine");
+  else response.writeHead(200, { "set-cookie": "a=b", "www-authenticate": "Bearer x" }).end("fine");
 });
 let host: string;
 let gateway: RunningGateway;
@@ -39,6 +40,7 @@ it("adds the real key and drops what the harness sent", async () => {
   });
   expect(await answer.text()).toBe("fine");
   expect(answer.headers.get("set-cookie")).toBeNull();
+  expect(answer.headers.get("www-authenticate")).toBeNull();
   const last = seen.at(-1);
   expect(last?.url).toBe("/base/v1/messages?beta=true");
   expect(last?.headers).toMatchObject({ "x-api-key": "real", "x-other": "1" });
@@ -84,12 +86,42 @@ it.each([
   expect(() => gateway.check(url)).toThrow();
 });
 
-it("refuses a public name that points inside", async () => {
-  const given = await gateway.grant({ type: "login" }, [
-    { name: "x", url: "https://localtest.me/mcp" },
-  ]);
-  const answer = await fetch(given.mcpServers[0]?.url ?? "");
-  expect(answer.status).toBe(502);
+it.each([
+  "HTTP/1.1 000 X\r\ncontent-length: 0",
+  "HTTP/1.1 101 X\r\nconnection: upgrade\r\nupgrade: x",
+  "nonsense",
+])("is not brought down, or left waiting, by a server that answers: %j", async (answer) => {
+  const strange = net.createServer((socket) => {
+    socket.on("error", () => {});
+    socket.once("data", () => socket.write(`${answer}\r\n\r\n`));
+  });
+  await new Promise<void>((done) => strange.listen(0, "127.0.0.1", done));
+  const at = `127.0.0.1:${(strange.address() as AddressInfo).port}`;
+  const trusting = await startGateway({ trustedHosts: [at] });
+  const given = await trusting.grant({ type: "login" }, [{ name: "x", url: `http://${at}/mcp` }]);
+  const url = given.mcpServers[0]?.url ?? "";
+  expect((await fetch(url, { signal: AbortSignal.timeout(5_000) })).status).toBe(502);
+  await trusting.close();
+  strange.close();
+});
+
+/** A real name on the internet that means this machine. Without a network there is nothing to test. */
+const inside = "localtest.me";
+const found = await lookup(inside).catch(() => undefined);
+
+it.skipIf(!found)("connects to no public name that points inside", async () => {
+  let connections = 0;
+  const listening = net.createServer((socket) => {
+    connections++;
+    socket.destroy();
+  });
+  await new Promise<void>((done) => listening.listen(0, "127.0.0.1", done));
+  const { port } = listening.address() as AddressInfo;
+  const url = `https://${inside}:${port}/mcp`;
+  const given = await gateway.grant({ type: "login" }, [{ name: "x", url }]);
+  expect((await fetch(given.mcpServers[0]?.url ?? "")).status).toBe(502);
+  expect(connections).toBe(0);
+  listening.close();
 });
 
 it("survives a key that cannot be sent", async () => {
@@ -112,6 +144,6 @@ it.each([
 ] as const)("%s: %s gives %i", async (type, request, status) => {
   const { access } = await gateway.grant({ type, apiKey: "k", baseUrl: `http://${host}` }, []);
   if (access.type !== "api") throw new Error("Expected an address.");
-  const [method, path] = request.split(" ");
+  const [method = "", path = ""] = request.split(" ");
   expect((await fetch(access.baseUrl + path, { method })).status).toBe(status);
 });

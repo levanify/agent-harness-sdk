@@ -1,13 +1,16 @@
 import type { Conversation, HarnessId, Image, LogEvent } from "./contracts.ts";
-import type { Binding, Store } from "./ports.ts";
+import type { Binding, PageEnd, Store } from "./ports.ts";
+
+const falling = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+const byLastUse = (a: PageEnd, b: PageEnd) =>
+  falling(a.updatedAt, b.updatedAt) || falling(a.id, b.id);
 
 /** For tests and for apps that keep nothing. */
 export function memoryStore(): Store {
   const conversations = new Map<string, Conversation>();
   const logs = new Map<string, LogEvent[]>();
-  const bindings = new Map<string, Binding>();
+  const bindings = new Map<string, Map<HarnessId, Binding>>();
   const images = new Map<string, Map<string, Image>>();
-  const key = (id: string, harness: HarnessId) => `${id}/${harness}`;
   return {
     async createConversation(conversation) {
       conversations.set(conversation.id, structuredClone(conversation));
@@ -24,13 +27,14 @@ export function memoryStore(): Store {
       conversations.delete(id);
       logs.delete(id);
       images.delete(id);
-      for (const harness of ["claude", "codex", "antigravity"] as const)
-        bindings.delete(key(id, harness));
+      bindings.delete(id);
     },
-    async listConversations(owner) {
+    async listConversations(owner, limit, after) {
       return [...conversations.values()]
         .filter((conversation) => conversation.owner === owner)
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .sort(byLastUse)
+        .filter((conversation) => !after || byLastUse(conversation, after) > 0)
+        .slice(0, limit)
         .map((conversation) => structuredClone(conversation));
     },
     async append(conversationId, turnId, body) {
@@ -50,11 +54,13 @@ export function memoryStore(): Store {
       return images.get(conversationId)?.get(id);
     },
     async getBinding(conversationId, harness) {
-      return bindings.get(key(conversationId, harness));
+      return bindings.get(conversationId)?.get(harness);
     },
     async setBinding(conversationId, harness, binding) {
-      if (binding) bindings.set(key(conversationId, harness), binding);
-      else bindings.delete(key(conversationId, harness));
+      const mine = new Map(bindings.get(conversationId));
+      if (binding) mine.set(harness, binding);
+      else mine.delete(harness);
+      bindings.set(conversationId, mine);
     },
     async unfinishedTurns() {
       return [...logs].flatMap(([conversationId, log]) => {

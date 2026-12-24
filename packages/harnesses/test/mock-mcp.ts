@@ -1,9 +1,14 @@
 import http from "node:http";
 
-/** A remote MCP server with one tool, `add`, that wants a bearer token. It fails when `a` < 0. */
+/**
+ * A remote MCP server that wants a bearer token. Its tool `add` fails when `a` < 0. `wait` takes
+ * longer than anyone waits, and answers once the server is told to go on.
+ */
 export async function startMockMcp(token: string) {
   /** More tools to list. Calling one answers with its arguments. */
   const extra: { name: string; description: string; inputSchema: object }[] = [];
+  let goOn = () => {};
+  let delayMs = 0;
   const calls: { name: string; authorization: string | undefined }[] = [];
   const server = http.createServer(async (request, response) => {
     const chunks: Buffer[] = [];
@@ -13,6 +18,7 @@ export async function startMockMcp(token: string) {
     if (request.method !== "POST") return void response.writeHead(405).end();
     const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
     if (id === undefined) return void response.writeHead(202).end();
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
     let result: object = {};
     if (method === "initialize") {
       const { protocolVersion } = params;
@@ -28,10 +34,17 @@ export async function startMockMcp(token: string) {
         properties: { a: number, b: number },
         required: ["a", "b"],
       };
-      result = { tools: [{ name: "add", description: "Adds two numbers", inputSchema }, ...extra] };
+      const add = { name: "add", description: "Adds two numbers", inputSchema };
+      const wait = { name: "wait", description: "Waits", inputSchema: { type: "object" } };
+      result = { tools: [add, wait, ...extra] };
     } else if (method === "tools/call") {
       calls.push({ name: params.name, authorization });
-      const { a, b } = params.arguments;
+      if (params.name === "wait") {
+        await new Promise<void>((resolve) => {
+          goOn = resolve;
+        });
+      }
+      const { a, b } = params.arguments ?? {};
       const text = params.name === "add" ? `sum=${a + b}` : JSON.stringify(params.arguments);
       result =
         a < 0
@@ -48,6 +61,11 @@ export async function startMockMcp(token: string) {
     url: `http://127.0.0.1:${port}/mcp`,
     calls,
     extra,
+    goOn: () => goOn(),
+    /** From now on, every answer takes this long. */
+    slowDown(ms: number) {
+      delayMs = ms;
+    },
     close: () => {
       server.closeAllConnections();
       server.close();

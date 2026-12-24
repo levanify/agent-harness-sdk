@@ -50,6 +50,18 @@ describe("handoff", () => {
     expect((result?.handoff.omittedItems ?? 0) + (result?.handoff.carriedItems ?? 0)).toBe(23);
   });
 
+  it("stays within its limit, whatever it is made of", () => {
+    const image = { id: "i", mediaType: "image/png" } as const;
+    const items = Array.from({ length: 2_000 }, (_, i): Item => {
+      const item = message(i % 2 ? "assistant" : "user", i % 7 ? "x" : "y".repeat(900));
+      return item.type === "message" && i % 2 === 0 ? { ...item, images: [image, image] } : item;
+    });
+    const frame = buildHandoff(log(message("user", "")), "full", 10_000)?.text.length ?? 0;
+    const text = buildHandoff(log(...items), "full", 10_000)?.text ?? "";
+    expect(text.length).toBeGreaterThan(9_000);
+    expect(text.length).toBeLessThan(10_000 + frame + 100);
+  });
+
   it("shortens long tool output from the middle", () => {
     const output = `START${"x".repeat(9000)}END`;
     const tool: Item = {

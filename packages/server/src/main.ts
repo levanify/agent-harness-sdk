@@ -1,7 +1,7 @@
 import { dockerSandbox } from "@levanify/harness-adapters";
+import { ApiKey } from "@levanify/harness-core";
 import { z } from "zod";
 import { createHarnessServer } from "./server.ts";
-import type { StoredKey } from "./vault.ts";
 
 const flag = z.stringbool().default(false);
 const list = z
@@ -36,17 +36,17 @@ if (!parsed.success) {
 }
 const env = parsed.data;
 
-const sharedKeys: StoredKey[] = [];
-const share = (type: "anthropic" | "openai" | "gemini", apiKey: string | undefined) => {
-  if (apiKey) sharedKeys.push({ type, apiKey });
+/** One entry for each type of key, or this does not compile. */
+const shared: Record<ApiKey["type"], string | undefined> = {
+  anthropic: env.HARNESS_SHARED_ANTHROPIC_KEY,
+  openai: env.HARNESS_SHARED_OPENAI_KEY,
+  gemini: env.HARNESS_SHARED_GEMINI_KEY,
+  bedrock: env.HARNESS_SHARED_BEDROCK_KEY,
 };
-share("anthropic", env.HARNESS_SHARED_ANTHROPIC_KEY);
-share("openai", env.HARNESS_SHARED_OPENAI_KEY);
-share("gemini", env.HARNESS_SHARED_GEMINI_KEY);
-if (env.HARNESS_SHARED_BEDROCK_KEY) {
-  const region = env.HARNESS_SHARED_BEDROCK_REGION;
-  sharedKeys.push({ type: "bedrock", apiKey: env.HARNESS_SHARED_BEDROCK_KEY, region });
-}
+const region = env.HARNESS_SHARED_BEDROCK_REGION;
+const sharedKeys = Object.entries(shared).flatMap(([type, apiKey]) =>
+  apiKey ? [ApiKey.parse({ type, apiKey, ...(type === "bedrock" && { region }) })] : [],
+);
 
 const server = await createHarnessServer({
   serverKey: env.HARNESS_SERVER_KEY,

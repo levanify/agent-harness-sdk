@@ -22,7 +22,7 @@ type Pictures = { client: HarnessClient; conversation: string };
 export function Thread(
   props: {
     view: View;
-    models: Model[];
+    models: readonly Model[];
     onAnswer: OnAnswer;
     empty: ReactNode;
   } & Partial<Pictures>,

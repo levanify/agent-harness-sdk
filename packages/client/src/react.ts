@@ -1,6 +1,12 @@
-import { type Answer, applyEvent, emptyView, type View } from "@levanify/harness-core";
+import {
+  type Answer,
+  applyEvent,
+  emptyView,
+  type Message,
+  type View,
+} from "@levanify/harness-core";
 import { useCallback, useEffect, useState } from "react";
-import type { HarnessClient, NewMessage } from "./index.ts";
+import type { HarnessClient } from "./index.ts";
 
 /** One conversation, live. Survives reloads and lost connections. */
 export function useConversation(client: HarnessClient, id: string | undefined) {
@@ -34,7 +40,7 @@ export function useConversation(client: HarnessClient, id: string | undefined) {
     /** The stream failed for good, for example because the conversation is gone. */
     error: current.error,
     running: last !== undefined && last.result === undefined,
-    send: useCallback((message: NewMessage) => client.send(need(), message), [client, need]),
+    send: useCallback((message: Message) => client.send(need(), message), [client, need]),
     answer: useCallback(
       (requestId: string, answer: Answer) => client.answer(need(), requestId, answer),
       [client, need],

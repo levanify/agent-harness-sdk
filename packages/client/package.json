@@ -4,6 +4,7 @@
   "description": "Browser and Node client with resumable streaming, plus a React hook.",
   "type": "module",
   "license": "Apache-2.0",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./react": "./src/react.ts"
@@ -21,7 +22,8 @@
   },
   "devDependencies": {
     "@types/react": "19.3.4",
-    "react": "19.3.1"
+    "react": "19.3.1",
+    "vite": "8.4.5"
   },
   "files": [
     "dist"

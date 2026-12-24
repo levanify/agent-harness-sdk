@@ -3,7 +3,12 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { pipeline } from "node:stream";
-import { type Credential, type Gateway, HarnessError } from "@levanify/harness-core";
+import {
+  type Credential,
+  type Gateway,
+  HarnessError,
+  type ModelAccess,
+} from "@levanify/harness-core";
 import { readableToolLists } from "./tool-schemas.ts";
 
 type Upstream = {
@@ -70,15 +75,7 @@ export async function startGateway(options: GatewayOptions = {}): Promise<Runnin
       grants.set(token, upstreams);
       const root = `http://127.0.0.1:${port}/${token}`;
       return {
-        access:
-          credential.type === "login"
-            ? { type: "login" }
-            : {
-                type: "api",
-                provider: credential.type,
-                baseUrl: `${root}/model`,
-                ...(credential.type === "bedrock" && { region: credential.region }),
-              },
+        access: accessFor(credential, `${root}/model`),
         mcpServers: servers.map(({ name }) => ({ name, url: `${root}/mcp-${name}` })),
         revoke: () => grants.delete(token),
       };
@@ -89,6 +86,14 @@ export async function startGateway(options: GatewayOptions = {}): Promise<Runnin
         server.closeAllConnections();
       }),
   };
+}
+
+function accessFor(credential: Credential, baseUrl: string): ModelAccess {
+  if (credential.type === "login") return { type: "login" };
+  const { type: provider } = credential;
+  return provider === "bedrock"
+    ? { type: "api", provider, baseUrl, region: credential.region }
+    : { type: "api", provider, baseUrl };
 }
 
 function upstreamFor(credential: Credential): Upstream | undefined {
@@ -170,6 +175,9 @@ const hopByHop = new Set([
 /** What a harness sends as its own credential: a placeholder, or someone else's key. */
 const credentials = new Set(["authorization", "x-api-key", "x-goog-api-key", "api-key", "cookie"]);
 
+/** `www-authenticate` can name an address, which a harness would call by itself and not through us. */
+const unwanted = new Set(["set-cookie", "www-authenticate"]);
+
 function forward(
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -191,13 +199,18 @@ function forward(
     { method: request.method, headers, ...(!trusted && { lookup: publicLookup }) },
     (incoming) => {
       const status = incoming.statusCode ?? 502;
+      if (status < 200 || status > 599) {
+        // Node throws when it is to send such a status, where nothing catches it.
+        incoming.resume();
+        return refuse(response, 502, `${target.host} did not answer in HTTP.`);
+      }
       if (status >= 300 && status < 400 && status !== 304) {
         // A harness would follow this around the gateway.
         incoming.resume();
         return refuse(response, 502, "The server answered with a redirect. Use its final address.");
       }
       const answer = Object.entries(incoming.headers).filter(
-        ([name]) => !hopByHop.has(name) && name !== "set-cookie",
+        ([name]) => !hopByHop.has(name) && !unwanted.has(name),
       );
       const rewriter = isMcp ? readableToolLists(incoming.headers["content-type"]) : undefined;
       response.writeHead(
@@ -210,6 +223,11 @@ function forward(
       });
     },
   );
+  // Nobody asked for one, and without this the harness would wait for ever.
+  outgoing.on("upgrade", (_, socket) => {
+    socket.destroy();
+    refuse(response, 502, `${target.host} did not answer in HTTP.`);
+  });
   outgoing.on("error", () => {
     if (response.headersSent) response.destroy();
     else refuse(response, 502, `Could not reach ${target.host}.`);

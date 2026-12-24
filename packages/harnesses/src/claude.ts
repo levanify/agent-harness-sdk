@@ -18,14 +18,16 @@ import {
   type Question,
   SessionLost,
   type SessionOptions,
+  type ToolCall,
   type ToolItem,
-  type ToolKind,
   type TurnContext,
   type TurnOutcome,
   type TurnResult,
   type Usage,
 } from "@levanify/harness-core";
+import { z } from "zod";
 import { baseEnv, endGroup, loginEnv, spawnGroup } from "./process.ts";
+import { crashed, noServer, textOf } from "./wire.ts";
 
 const ASK = "AskUserQuestion";
 
@@ -49,7 +51,7 @@ class ClaudeSession implements HarnessSession {
   #turn:
     | { context: TurnContext; reader: ClaudeReader; end(outcome: TurnOutcome): void }
     | undefined;
-  #over: TurnResult | undefined;
+  #over = false;
   #stderr = "";
 
   constructor(options: SessionOptions) {
@@ -78,6 +80,8 @@ class ClaudeSession implements HarnessSession {
         strictMcpConfig: true,
         verbatimPrompts: true,
         permissionMode: "default",
+        // It would run commands it knows to be harmless without asking. Whether to ask is for the engine.
+        settings: { permissions: { ask: ["Bash"] } },
         canUseTool: (name, input, { toolUseID }) => this.#mayUse(name, input, toolUseID),
         includePartialMessages: true,
         stderr: (text) => {
@@ -99,7 +103,7 @@ class ClaudeSession implements HarnessSession {
   }
 
   run(prompt: Prompt, context: TurnContext): Promise<TurnOutcome> {
-    if (this.#over) return Promise.resolve({ result: this.#over, usage: null });
+    if (this.#over) return Promise.resolve(crashed("Claude"));
     return new Promise((resolve) => {
       this.#turn = { context, reader: new ClaudeReader(context), end: resolve };
       this.#prompts.push(prompt);
@@ -126,12 +130,8 @@ class ClaudeSession implements HarnessSession {
       // The reason is in stderr; what matters here is that no more messages come.
     }
     if (this.#turn && this.#stderr) console.error("claude:", this.#stderr);
-    this.#over = {
-      status: "failed",
-      code: "harness",
-      message: "Claude stopped unexpectedly. Try again.",
-    };
-    this.#end({ result: this.#over, usage: null });
+    this.#over = true;
+    this.#end(crashed("Claude"));
   }
 
   #end(outcome: TurnOutcome): void {
@@ -150,28 +150,15 @@ class ClaudeSession implements HarnessSession {
     try {
       if (name === ASK) {
         const questions = questionsIn(input);
-        const answer = await turn.context.ask({
-          type: "question",
-          id: crypto.randomUUID(),
-          questions,
-        });
-        if (answer.type !== "question") throw new Error("Expected answers.");
+        const given = await turn.context.question(questions);
         const answers = Object.fromEntries(
-          questions.map(({ id, text }) => [text, (answer.answers[id] ?? []).join(", ")]),
+          questions.map(({ id, text }) => [text, (given[id] ?? []).join(", ")]),
         );
         return { behavior: "allow", updatedInput: { ...input, answers } };
       }
-      const tool = describe(name);
-      const answer = await turn.context.ask({
-        type: "approval",
-        id: crypto.randomUUID(),
-        title: typeof input.description === "string" ? input.description : titleOf(tool),
-        ...tool,
-        input,
-      });
-      if (answer.type === "approval" && answer.decision !== "deny") {
+      const reason = typeof input.description === "string" ? input.description : undefined;
+      if (await turn.context.approve({ ...toolNamed(name), input }, reason))
         return { behavior: "allow", updatedInput: input };
-      }
       turn.reader.declined.add(id);
       return { behavior: "deny", message: "The user declined this." };
     } catch {
@@ -180,8 +167,8 @@ class ClaudeSession implements HarnessSession {
   }
 }
 
-/** Translates one turn. Kept apart from the process so that recorded streams can test it. */
-export class ClaudeReader {
+/** Translates one turn. */
+class ClaudeReader {
   readonly declined = new Set<string>();
   readonly #turn: TurnContext;
   readonly #tools = new Map<string, ToolItem>();
@@ -209,11 +196,7 @@ export class ClaudeReader {
       case "system":
         if (message.subtype === "init") {
           for (const { name, status } of message.mcp_servers) {
-            if (status === "failed" || status === "needs-auth") {
-              this.#turn.notice(
-                `Could not connect to "${name}". Its tools are missing in this turn.`,
-              );
-            }
+            if (status === "failed" || status === "needs-auth") this.#turn.notice(noServer(name));
           }
         } else if (message.subtype === "api_retry" && isRefusedKey(message.error_status)) {
           // Claude would try a wrong key again for minutes.
@@ -239,7 +222,7 @@ export class ClaudeReader {
       } else if (type === "thinking") this.#block = { id, type: "reasoning" };
       else if (type === "tool_use") {
         const { id, name } = event.content_block;
-        this.#turn.start({ type: "tool", id, ...describe(name), input: {} });
+        this.#turn.start({ type: "tool", id, ...toolNamed(name), input: {} });
       }
     } else if (event.type === "content_block_delta" && this.#block) {
       if (event.delta.type === "text_delta") this.#turn.delta(this.#block.id, event.delta.text);
@@ -277,7 +260,7 @@ export class ClaudeReader {
         const item: ToolItem = {
           type: "tool",
           id: block.id,
-          ...describe(block.name),
+          ...toolNamed(block.name),
           input: block.input,
         };
         this.#tools.set(block.id, item);
@@ -350,39 +333,33 @@ function usageOf(message: Extract<SDKMessage, { type: "result" }>): Usage {
 
 const edits = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
-function describe(name: string): { kind: ToolKind; name: string; server?: string } {
+function toolNamed(name: string): ToolCall {
   const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
   if (server && tool) return { kind: "mcp", name: tool, server };
   return { kind: name === "Bash" ? "command" : edits.has(name) ? "edit" : "other", name };
 }
 
-const titleOf = ({ name, server }: { name: string; server?: string }) =>
-  server ? `Use ${name} from ${server}` : `Use ${name}`;
+/** The model writes this, and Claude Code hands it on as it is. */
+const AskInput = z.object({
+  questions: z.array(
+    z.object({
+      question: z.string(),
+      multiSelect: z.boolean().default(false),
+      options: z.array(z.object({ label: z.string(), description: z.string().default("") })),
+    }),
+  ),
+});
 
-function questionsIn(input: Record<string, unknown>): Question[] {
-  const { questions } = input as {
-    questions: {
-      question: string;
-      multiSelect?: boolean;
-      options: { label: string; description?: string }[];
-    }[];
-  };
-  return questions.map(({ question, multiSelect, options }, index) => ({
+const questionsIn = (input: unknown): Question[] =>
+  AskInput.parse(input).questions.map(({ question, multiSelect, options }, index) => ({
     id: String(index),
     text: question,
-    multiple: multiSelect ?? false,
+    multiple: multiSelect,
     options: options.map(({ label, description }) => ({
       label,
       ...(description && { description }),
     })),
   }));
-}
-
-function textOf(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content.map((part) => (part.type === "text" ? part.text : `[${part.type}]`)).join("\n");
-}
 
 function envFor(options: SessionOptions): Record<string, string> {
   const { access } = options;
@@ -413,15 +390,20 @@ async function hasSession(configDir: string, id: string): Promise<boolean> {
 }
 
 function modelEnv(access: Extract<ModelAccess, { type: "api" }>): Record<string, string> {
-  if (access.provider === "bedrock") {
-    return {
-      CLAUDE_CODE_USE_BEDROCK: "1",
-      AWS_REGION: access.region ?? "",
-      AWS_BEARER_TOKEN_BEDROCK: "gateway",
-      ANTHROPIC_BEDROCK_BASE_URL: access.baseUrl,
-    };
+  switch (access.provider) {
+    case "bedrock":
+      return {
+        CLAUDE_CODE_USE_BEDROCK: "1",
+        AWS_REGION: access.region,
+        AWS_BEARER_TOKEN_BEDROCK: "gateway",
+        ANTHROPIC_BEDROCK_BASE_URL: access.baseUrl,
+      };
+    case "anthropic":
+      return { ANTHROPIC_BASE_URL: access.baseUrl, ANTHROPIC_API_KEY: "gateway" };
+    case "openai":
+    case "gemini":
+      throw new Error(`Claude Code cannot use a key for ${access.provider}.`);
   }
-  return { ANTHROPIC_BASE_URL: access.baseUrl, ANTHROPIC_API_KEY: "gateway" };
 }
 
 /** Messages for a session that stays open between turns. */

@@ -1,39 +1,24 @@
-import {
-  type HarnessId,
-  type HarnessSession,
-  SessionLost,
-  type SessionOptions,
-} from "@levanify/harness-core";
-import { antigravityHarness } from "../antigravity.ts";
-import { claudeHarness } from "../claude.ts";
-import { codexHarness } from "../codex.ts";
+import { Answers, type HarnessSession, SessionLost } from "@levanify/harness-core";
+import { z } from "zod";
 import { RpcPeer } from "../json-rpc.ts";
+import { harnesses } from "../registry.ts";
+import { serverAsks } from "./protocol.ts";
 import { openTunnel } from "./tunnel.ts";
 
 /** Runs inside the sandbox: one harness session, driven over stdin and stdout. */
-const harnesses = {
-  claude: claudeHarness(),
-  codex: codexHarness({ isolated: true }),
-  antigravity: antigravityHarness({
-    isolated: true,
-    ...(process.env.ANTIGRAVITY_BINARY && { binary: process.env.ANTIGRAVITY_BINARY }),
-  }),
-};
-
 const peer = new RpcPeer(process.stdin, process.stdout);
 const tunnel = await openTunnel(peer, process.stdout);
 const inside = (url: string) => tunnel.origin + new URL(url).pathname;
 let session: HarnessSession | undefined;
 
-peer.onNotification = (method, params) => {
-  if (method.startsWith("http.")) tunnel.receive(method, params);
-};
+peer.onNotification = (method, params) => tunnel.receive(method, params);
 peer.onRequest = async (method, params) => {
-  if (method === "start") {
-    const { harness, options } = params as { harness: HarnessId; options: SessionOptions };
+  const asked = serverAsks(method, params);
+  if (asked?.type === "start") {
+    const { harness, options } = asked.value;
     const { access, mcpServers } = options;
     try {
-      session = await harnesses[harness].start({
+      session = await harnesses[harness].create({ isolated: true }).start({
         ...options,
         access: access.type === "api" ? { ...access, baseUrl: inside(access.baseUrl) } : access,
         mcpServers: mcpServers.map(({ name, url }) => ({ name, url: inside(url) })),
@@ -45,20 +30,21 @@ peer.onRequest = async (method, params) => {
     }
   }
   if (!session) throw new Error("There is no session.");
-  switch (method) {
+  switch (asked?.type) {
     case "run":
-      return session.run(params.prompt, {
+      return session.run(asked.value.prompt, {
         start: (item) => peer.notify("item.started", { item }),
         delta: (itemId, delta) => peer.notify("item.delta", { itemId, delta }),
         complete: (item, status) => peer.notify("item.completed", { item, status }),
         notice: (message) => peer.notify("notice", { message }),
-        ask: (request) => peer.call("ask", { request }),
+        approve: (call, reason) => peer.call("approve", { call, reason }, z.boolean()),
+        question: (questions) => peer.call("question", { questions }, Answers),
       });
     case "interrupt":
       return session.interrupt();
     case "close":
       return session.close();
-    default:
+    case undefined:
       throw new Error(`Unsupported: ${method}`);
   }
 };

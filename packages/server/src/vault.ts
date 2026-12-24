@@ -1,9 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Credential, McpServer } from "@levanify/harness-core";
-
-export type KeyType = Exclude<Credential["type"], "login">;
-export type StoredKey = Extract<Credential, { type: KeyType }>;
+import type { ApiKey, McpServer } from "@levanify/harness-core";
 
 type Kind = "key" | "connection";
 
@@ -51,10 +48,9 @@ export function createVault(db: DatabaseSync, masterKey: string) {
       .run(owner, kind, name);
 
   return {
-    putKey: (owner: string, credential: StoredKey) =>
-      put(owner, "key", credential.type, credential),
-    keys: (owner: string) => list<StoredKey>(owner, "key"),
-    removeKey: (owner: string, type: KeyType) => remove(owner, "key", type),
+    putKey: (owner: string, credential: ApiKey) => put(owner, "key", credential.type, credential),
+    keys: (owner: string) => list<ApiKey>(owner, "key"),
+    removeKey: (owner: string, type: ApiKey["type"]) => remove(owner, "key", type),
     putConnection: (owner: string, server: McpServer) =>
       put(owner, "connection", server.name, server),
     connections: (owner: string) => list<McpServer>(owner, "connection"),

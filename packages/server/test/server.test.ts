@@ -1,70 +1,49 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { serve } from "@hono/node-server";
-import { startGateway } from "@levanify/harness-adapters";
+import { type ServerType, serve } from "@hono/node-server";
 import { createHarnessClient, type HarnessEvent } from "@levanify/harness-client";
-import { Engine } from "@levanify/harness-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { completed, fakeHarness, say } from "../../core/test/fake.ts";
 import { pictures } from "../../harnesses/test/setup.ts";
-import { createApp, createVault, keyAuth, openDatabase, sqliteStore } from "../src/index.ts";
+import { createHarnessServer, type ServerOptions } from "../src/index.ts";
 
 const SERVER_KEY = "server-key-".padEnd(40, "x");
 const model = "claude-opus-5-6";
 
 /** The whole server over real HTTP, with a scripted harness. */
-async function start(file: string, masterKey = "m".repeat(40)) {
+async function start(dataDir: string, options: Partial<ServerOptions> = {}) {
   const { harness, log } = fakeHarness("claude", async (prompt, turn) => {
     if (prompt.endsWith("ask")) {
-      const request = {
-        type: "approval",
-        id: "r1",
-        title: "Add",
-        kind: "mcp",
-        name: "add",
-      } as const;
-      const answer = await turn.ask({ ...request, server: "office", input: {} });
-      say(turn, JSON.stringify(answer));
+      const call = { kind: "mcp", name: "add", server: "office", input: {} } as const;
+      say(turn, (await turn.approve(call)) ? "allowed" : "denied");
     } else say(turn, "hello there");
     return completed;
   });
-  const db = openDatabase(file);
-  const vault = createVault(db, masterKey);
-  const gateway = await startGateway({ trustedHosts: ["localhost:4100"] });
-  const engine = new Engine({
-    harnesses: [harness],
-    store: sqliteStore(db),
-    gateway,
-    folders: { open: async () => ({ workspace: "/w", home: "/h" }), remove: async () => {} },
-    credential: async (_, { owner }) => vault.keys(owner)[0],
-    mcpServers: async ({ owner }) => vault.connections(owner),
+  const server = await createHarnessServer({
+    ...{ serverKey: SERVER_KEY, masterKey: "m".repeat(40), dataDir },
+    ...(!options.sandbox && { harnesses: [harness] }),
+    ...{ trustedHosts: ["localhost:4100"], origins: ["https://chat.example"] },
+    ...options,
   });
-  await engine.recover();
-  const app = createApp({
-    engine,
-    vault,
-    auth: keyAuth(SERVER_KEY),
-    origins: ["https://chat.example"],
-    checkUrl: gateway.check,
-  });
-  const http = await new Promise<ReturnType<typeof serve>>((done) => {
-    const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => done(server));
+  const http = await new Promise<ServerType>((done) => {
+    const options = { fetch: server.app.fetch, port: 0, hostname: "127.0.0.1" };
+    const listening = serve(options, () => done(listening));
   });
   const address = http.address();
   const baseUrl = `http://127.0.0.1:${typeof address === "object" ? address?.port : ""}`;
   return {
     baseUrl,
     log,
+    listen: server.listen,
     as: (user: string) => createHarnessClient({ baseUrl, token: SERVER_KEY, user }),
     /** Cuts every open connection, as a proxy or a train tunnel would. */
     cut: () => "closeAllConnections" in http && http.closeAllConnections(),
     async stop() {
-      await engine.close();
-      await gateway.close();
+      await server.close();
       http.close();
       if ("closeAllConnections" in http) http.closeAllConnections();
-      db.close();
     },
   };
 }
@@ -73,7 +52,7 @@ let folder: string;
 let server: Awaited<ReturnType<typeof start>>;
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "harness-server-"));
-  server = await start(join(folder, "harness.db"));
+  server = await start(folder);
 });
 afterEach(async () => {
   await server.stop();
@@ -209,7 +188,7 @@ describe("the server", () => {
     await server.as("ann").putKey(key);
     await server.as("ann").putKey({ type: "openai", apiKey: "sk-old-openai" });
     await server.stop();
-    server = await start(join(folder, "harness.db"), "n".repeat(40));
+    server = await start(folder, { masterKey: "n".repeat(40) });
     const ann = server.as("ann");
     expect(await ann.keys()).toEqual([]);
     await ann.putKey(key);
@@ -281,6 +260,23 @@ describe("the server", () => {
     );
   });
 
+  it("lists all of a user's conversations, a page at a time", async () => {
+    const ann = server.as("ann");
+    for (let count = 0; count < 201; count++) await ann.createConversation();
+    const first = await ann.conversations();
+    const rest = await ann.conversations(first.at(-1));
+    expect([first.length, rest.length]).toEqual([200, 1]);
+    expect(new Set([...first, ...rest].map(({ id }) => id)).size).toBe(201);
+  });
+
+  it("says so when a request is too large", async () => {
+    const instructions = "x".repeat(2_100_000);
+    await expect(server.as("ann").createConversation({ instructions })).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining("too much"),
+    });
+  });
+
   it("explains a bad request", async () => {
     const wrong = { title: 5 } as unknown as { title: string };
     await expect(server.as("ann").createConversation(wrong)).rejects.toMatchObject({ status: 400 });
@@ -294,9 +290,10 @@ describe("the server", () => {
     await follow(ann, id, "request.opened");
     // A copy of the files as they are now is what a crash leaves behind.
     const { cp } = await import("node:fs/promises");
-    await cp(join(folder, "harness.db"), join(folder, "crashed.db"));
-    await cp(join(folder, "harness.db-wal"), join(folder, "crashed.db-wal"));
-    const second = await start(join(folder, "crashed.db"));
+    const crashed = join(folder, "crashed");
+    for (const file of ["harness.db", "harness.db-wal"])
+      await cp(join(folder, file), join(crashed, file));
+    const second = await start(crashed);
     try {
       const events = await follow(second.as("ann"), id, "turn.ended");
       expect(events.slice(-2)).toMatchObject([
@@ -309,5 +306,92 @@ describe("the server", () => {
     } finally {
       await second.stop();
     }
+  });
+});
+
+describe("the server's settings", () => {
+  const over = async (options: Partial<ServerOptions>) => {
+    await server.stop();
+    server = await start(folder, options);
+    return server.as("ann");
+  };
+  const shared = [{ type: "anthropic", apiKey: "shared" }] as const;
+
+  it("pays with the user's own key first, then with a shared one", async () => {
+    const provider = createServer((request, response) =>
+      response.end(request.headers["x-api-key"]),
+    );
+    await new Promise<void>((done) => provider.listen(0, "127.0.0.1", done));
+    const address = provider.address();
+    const host = `127.0.0.1:${typeof address === "object" ? address?.port : ""}`;
+    const baseUrl = `http://${host}`;
+    const ann = await over({
+      sharedKeys: [{ type: "anthropic", apiKey: "shared", baseUrl }],
+      trustedHosts: [host],
+    });
+    /** Runs a turn in a new conversation, and tells whose key reached the provider. */
+    const paidWith = async () => {
+      const { id } = await ann.createConversation();
+      await ann.send(id, { model, text: "hi" });
+      await follow(ann, id, "turn.ended");
+      const access = server.log.starts.at(-1)?.access;
+      if (access?.type !== "api") throw new Error("Expected an address.");
+      return (await fetch(`${access.baseUrl}/v1/models`)).text();
+    };
+    expect(await paidWith()).toBe("shared");
+    await ann.putKey({ type: "anthropic", apiKey: "her-own-key", baseUrl });
+    expect(await paidWith()).toBe("her-own-key");
+    provider.close();
+  });
+
+  it("uses the login of this machine only when told to, and only for this machine", async () => {
+    const login = { accepts: ["anthropic", "login"] as const };
+    const harnesses = [{ ...fakeHarness("claude", async () => completed).harness, ...login }];
+    const without = await over({ harnesses });
+    const { id } = await without.createConversation();
+    await expect(without.send(id, { model, text: "hi" })).rejects.toMatchObject({
+      code: "missing_credential",
+    });
+    const ann = await over({ harnesses, login: true });
+    await ann.send(id, { model, text: "hi" });
+    expect((await follow(ann, id, "turn.ended")).at(-1)).toMatchObject({
+      result: { status: "completed" },
+    });
+    await expect(server.listen(0, "0.0.0.0")).rejects.toThrow(/only be used by this machine/);
+  });
+
+  it("offers workspace tools in a sandbox, or when told that every user is you", async () => {
+    const sandbox = { start: () => Promise.reject(new Error("Not needed here.")) };
+    for (const options of [{ sandbox }, { unsafeWorkspaceTools: true }]) {
+      const ann = await over(options);
+      const { id } = await ann.createConversation({ tools: "workspace" });
+      expect(await ann.conversation(id)).toMatchObject({ tools: "workspace" });
+    }
+  });
+
+  it("runs every harness in the sandbox it was given", async () => {
+    let started = 0;
+    const sandbox = {
+      start: () => {
+        started++;
+        return Promise.reject(new Error("No room."));
+      },
+    };
+    const ann = await over({ sandbox, sharedKeys: shared });
+    const { id } = await ann.createConversation({ tools: "workspace" });
+    await ann.send(id, { model, text: "hi" });
+    expect((await follow(ann, id, "turn.ended")).at(-1)).toMatchObject({
+      result: { status: "failed" },
+    });
+    expect(started).toBe(1);
+  });
+
+  it("refuses to start with a key that is too short, or with a sandbox and a login", async () => {
+    await expect(start(folder, { serverKey: "short" })).rejects.toThrow(/32 characters/);
+    const sandbox = { start: () => Promise.reject(new Error("Not needed here.")) };
+    await expect(start(folder, { sandbox, login: true })).rejects.toThrow(/cannot use/);
+    // It would run outside the sandbox, with a shell.
+    const { harness } = fakeHarness("claude", async () => completed);
+    await expect(start(folder, { sandbox, harnesses: [harness] })).rejects.toThrow(/yourself/);
   });
 });

@@ -1,6 +1,8 @@
 import {
   type Credential,
   Engine,
+  type EngineOptions,
+  type Folders,
   type Harness,
   type HarnessEvent,
   type HarnessId,
@@ -53,11 +55,13 @@ export function fakeHarness(id: HarnessId, script: Script) {
   return { harness, log, sessions };
 }
 
+/** An engine over these harnesses. `options` replaces any other part of it. */
 export function engineWith(
   harnesses: Harness[],
   limits: Partial<Limits> = {},
-  store = memoryStore(),
+  options: Partial<EngineOptions> = {},
 ) {
+  const store = options.store ?? memoryStore();
   const keys: Partial<Record<HarnessId, Credential>> = {
     claude: { type: "anthropic", apiKey: "a" },
     codex: { type: "openai", apiKey: "b" },
@@ -80,11 +84,18 @@ export function engineWith(
           };
         },
       },
-      folders: { open: async () => ({ workspace: "/w", home: "/h" }), remove: async () => {} },
+      folders: foldersThat(async () => {}),
       credential: async (harness) => keys[harness],
+      ...options,
     });
   return { engine: make(), make, store, keys, granted };
 }
+
+/** Folders that only do something when they are removed. */
+export const foldersThat = (remove: Folders["remove"]): Folders => ({
+  open: async () => ({ workspace: "/w", home: "/h" }),
+  remove,
+});
 
 export async function until(
   engine: Engine,

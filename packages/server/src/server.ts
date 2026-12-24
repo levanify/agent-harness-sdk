@@ -1,28 +1,25 @@
-import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import {
-  antigravityHarness,
-  claudeHarness,
-  codexHarness,
-  defaultAntigravityBinary,
   localFolders,
+  localHarnesses,
   type Sandbox,
   sandboxed,
   startGateway,
 } from "@levanify/harness-adapters";
 import {
+  type ApiKey,
   type Credential,
   Engine,
   type Harness,
-  type HarnessId,
+  HarnessId,
   type Limits,
   type Model,
 } from "@levanify/harness-core";
 import { createApp } from "./app.ts";
 import { keyAuth } from "./auth.ts";
 import { openDatabase, sqliteStore } from "./sqlite.ts";
-import { createVault, type StoredKey } from "./vault.ts";
+import { createVault } from "./vault.ts";
 
 export type ServerOptions = {
   /** What the app's backend sends as its bearer token. */
@@ -35,12 +32,14 @@ export type ServerOptions = {
   trustedHosts?: readonly string[];
   /** Where harnesses run. Without one they run on this machine, and get no shell or file tools. */
   sandbox?: Sandbox;
+  /** Instead of the labs' own, for one you have written. Then a sandbox is yours to add. */
+  harnesses?: readonly Harness[];
   /** Give harnesses a shell on this machine without a sandbox. Only when every user is you. */
   unsafeWorkspaceTools?: boolean;
   /** Use this machine's Claude, Codex and Antigravity logins when there is no key. Only when every user is you. */
   login?: boolean;
   /** Used for anyone who has not stored a key of their own. */
-  sharedKeys?: readonly StoredKey[];
+  sharedKeys?: readonly ApiKey[];
   models?: readonly Model[];
   limits?: Partial<Limits>;
 };
@@ -52,11 +51,16 @@ export async function createHarnessServer(options: ServerOptions) {
   const { sandbox, login = false, sharedKeys = [] } = options;
   if (sandbox && login) throw new Error("A sandbox cannot use this machine's login.");
 
+  if (sandbox && options.harnesses)
+    throw new Error("Wrap your own harnesses in a sandbox yourself, with `sandboxed`.");
+
   const dataDir = resolve(options.dataDir);
   const db = openDatabase(join(dataDir, "harness.db"));
   const vault = createVault(db, options.masterKey);
   const gateway = await startGateway({ trustedHosts: options.trustedHosts ?? [] });
-  const harnesses = harnessesFor(sandbox);
+  const harnesses =
+    options.harnesses ??
+    (sandbox ? HarnessId.options.map((id) => sandboxed(id, sandbox)) : localHarnesses());
   const engine = new Engine({
     harnesses,
     store: sqliteStore(db),
@@ -112,16 +116,4 @@ export async function createHarnessServer(options: ServerOptions) {
       db.close();
     },
   };
-}
-
-function harnessesFor(sandbox: Sandbox | undefined): Harness[] {
-  if (sandbox) {
-    const ids: HarnessId[] = ["claude", "codex", "antigravity"];
-    return ids.map((id) => sandboxed(id, sandbox));
-  }
-  return [
-    claudeHarness(),
-    codexHarness(),
-    ...(existsSync(defaultAntigravityBinary) ? [antigravityHarness()] : []),
-  ];
 }

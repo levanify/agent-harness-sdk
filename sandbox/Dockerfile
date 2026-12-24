@@ -13,10 +13,12 @@ COPY packages/core/package.json packages/core/
 COPY packages/harnesses/package.json packages/harnesses/
 RUN pnpm install --frozen-lockfile --prod --filter @levanify/harness-adapters...
 
-COPY packages/core/src packages/core/src
-COPY packages/harnesses/src packages/harnesses/src
 ENV ANTIGRAVITY_BINARY=/opt/antigravity/localharness
+COPY packages/harnesses/src/install-antigravity.ts packages/harnesses/src/antigravity-binary.ts packages/harnesses/src/
 RUN node packages/harnesses/src/install-antigravity.ts "$ANTIGRAVITY_BINARY" \
   && install -d -o 1000 -g 1000 /workspace /home/agent
+
+COPY packages/core/src packages/core/src
+COPY packages/harnesses/src packages/harnesses/src
 
 ENTRYPOINT ["node", "/app/packages/harnesses/src/sandbox/worker.ts"]

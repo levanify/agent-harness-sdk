@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { ANTIGRAVITY_VERSION, defaultAntigravityBinary } from "./antigravity.ts";
+import { ANTIGRAVITY_VERSION, defaultAntigravityBinary } from "./antigravity-binary.ts";
 
 /**
  * Google ships its harness only inside a Python package. This takes the program out of the official

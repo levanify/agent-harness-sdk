@@ -63,6 +63,15 @@ function rewrite(text: string): string {
 /** Keywords whose value is data, or a map to plain lists, and not a schema. */
 const notSchemas = new Set(["const", "default", "dependentRequired", "enum", "examples"]);
 
+/** Keywords whose value maps names to schemas. A name may look like a keyword. */
+const byName = new Set([
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+  "patternProperties",
+  "properties",
+]);
+
 /** The same schema with `type: [a, b]` written as `anyOf`. */
 export function singleTypes(schema: Json): Json {
   if (Array.isArray(schema)) return schema.map(singleTypes);
@@ -70,7 +79,11 @@ export function singleTypes(schema: Json): Json {
   const { type, ...rest } = schema;
   const result: Json = {};
   for (const [key, value] of Object.entries(rest)) {
-    result[key] = notSchemas.has(key) ? value : singleTypes(value);
+    result[key] = notSchemas.has(key)
+      ? value
+      : byName.has(key) && typeof value === "object" && value !== null
+        ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, singleTypes(one)]))
+        : singleTypes(value);
   }
   if (!Array.isArray(type))
     return "type" in schema ? { type: singleTypes(type), ...result } : result;

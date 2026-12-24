@@ -3,19 +3,15 @@ import {
   type Harness,
   type HarnessId,
   type HarnessSession,
-  type Item,
   type Prompt,
-  type Request,
   SessionLost,
   type SessionOptions,
   type TurnContext,
-  type TurnOutcome,
+  TurnOutcome,
 } from "@levanify/harness-core";
-import { z } from "zod";
-import { antigravityHarness } from "../antigravity.ts";
-import { claudeHarness } from "../claude.ts";
-import { codexHarness } from "../codex.ts";
 import { RpcPeer } from "../json-rpc.ts";
+import { harnesses } from "../registry.ts";
+import { fromWorker, Started, workerAsks } from "./protocol.ts";
 import { serveTunnel } from "./tunnel.ts";
 
 /**
@@ -37,17 +33,11 @@ export type SandboxProcess = {
   stop(): Promise<void>;
 };
 
-const accepts = {
-  claude: claudeHarness().accepts,
-  codex: codexHarness().accepts,
-  antigravity: antigravityHarness().accepts,
-};
-
 /** The same harness, with its process inside a sandbox. */
 export function sandboxed(id: HarnessId, sandbox: Sandbox): Harness {
   return {
     id,
-    accepts: accepts[id].filter((type) => type !== "login"),
+    accepts: harnesses[id].create({ isolated: true }).accepts.filter((type) => type !== "login"),
     start: (options) => SandboxedSession.start(id, sandbox, options),
   };
 }
@@ -71,9 +61,8 @@ class SandboxedSession implements HarnessSession {
       if (method.startsWith("http.")) tunnel.receive(method, params);
     };
     try {
-      const started = Started.parse(
-        await peer.call("start", { harness, options: { ...options, workspace, home } }),
-      );
+      const inside = { harness, options: { ...options, workspace, home } };
+      const started = await peer.call("start", inside, Started);
       if ("lost" in started) throw new SessionLost();
       return new SandboxedSession(started.id, peer, tunnel.receive, end);
     } catch (error) {
@@ -98,15 +87,18 @@ class SandboxedSession implements HarnessSession {
       else this.#hear(method, params);
     };
     peer.onRequest = async (method, params) => {
-      if (method !== "ask" || !this.#turn) throw new Error(`Unexpected: ${method}`);
-      return this.#turn.ask(RequestShape.parse(params.request));
+      const asked = workerAsks(method, params);
+      if (!asked || !this.#turn) throw new Error(`Unexpected: ${method}`);
+      return asked.type === "approve"
+        ? this.#turn.approve(asked.value.call, asked.value.reason)
+        : this.#turn.question(asked.value.questions);
     };
   }
 
   async run(prompt: Prompt, turn: TurnContext): Promise<TurnOutcome> {
     this.#turn = turn;
     try {
-      return Outcome.parse(await this.#peer.call("run", { prompt }));
+      return await this.#peer.call("run", { prompt }, TurnOutcome);
     } finally {
       this.#turn = undefined;
     }
@@ -125,109 +117,21 @@ class SandboxedSession implements HarnessSession {
 
   /** What a model's commands can forge in there is at most the shape of its own conversation. */
   #hear(method: string, params: unknown): void {
-    const heard = Heard.safeParse({ method, params });
-    if (!heard.success || !this.#turn) return;
-    const { data } = heard;
-    switch (data.method) {
+    const heard = fromWorker(method, params);
+    switch (heard?.type) {
       case "item.started":
-        this.#turn.start(data.params.item);
+        this.#turn?.start(heard.value.item);
         break;
       case "item.delta":
-        this.#turn.delta(data.params.itemId, data.params.delta);
+        this.#turn?.delta(heard.value.itemId, heard.value.delta);
         break;
       case "item.completed":
-        this.#turn.complete(data.params.item, data.params.status);
+        this.#turn?.complete(heard.value.item, heard.value.status);
         break;
       case "notice":
-        this.#turn.notice(data.params.message);
+        this.#turn?.notice(heard.value.message);
         break;
+      case undefined:
     }
   }
 }
-
-const Started = z.union([z.object({ id: z.string() }), z.object({ lost: z.literal(true) })]);
-const Kind = z.enum(["command", "edit", "mcp", "other"]);
-const ItemShape: z.ZodType<Item> = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("message"),
-    id: z.string(),
-    role: z.enum(["user", "assistant"]),
-    text: z.string(),
-  }),
-  z.object({ type: z.literal("reasoning"), id: z.string(), text: z.string() }),
-  z.object({
-    type: z.literal("tool"),
-    id: z.string(),
-    kind: Kind,
-    name: z.string(),
-    server: z.string().optional(),
-    input: z.unknown(),
-    output: z.string().optional(),
-  }),
-]);
-const RequestShape: z.ZodType<Request> = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("approval"),
-    id: z.string(),
-    title: z.string(),
-    kind: Kind,
-    name: z.string(),
-    server: z.string().optional(),
-    input: z.unknown(),
-  }),
-  z.object({
-    type: z.literal("question"),
-    id: z.string(),
-    questions: z.array(
-      z.object({
-        id: z.string(),
-        text: z.string(),
-        multiple: z.boolean(),
-        options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
-      }),
-    ),
-  }),
-]);
-const Heard = z.discriminatedUnion("method", [
-  z.object({ method: z.literal("item.started"), params: z.object({ item: ItemShape }) }),
-  z.object({
-    method: z.literal("item.delta"),
-    params: z.object({ itemId: z.string(), delta: z.string() }),
-  }),
-  z.object({
-    method: z.literal("item.completed"),
-    params: z.object({
-      item: ItemShape,
-      status: z.enum(["completed", "failed", "declined", "interrupted"]),
-    }),
-  }),
-  z.object({ method: z.literal("notice"), params: z.object({ message: z.string() }) }),
-]);
-const Outcome: z.ZodType<TurnOutcome> = z.object({
-  result: z.discriminatedUnion("status", [
-    z.object({ status: z.literal("completed") }),
-    z.object({ status: z.literal("interrupted") }),
-    z.object({
-      status: z.literal("failed"),
-      code: z.enum([
-        "auth",
-        "rate_limit",
-        "usage_limit",
-        "context_overflow",
-        "invalid_request",
-        "timeout",
-        "provider",
-        "harness",
-      ]),
-      message: z.string(),
-    }),
-  ]),
-  usage: z
-    .object({
-      inputTokens: z.number(),
-      cachedInputTokens: z.number(),
-      outputTokens: z.number(),
-      costUsd: z.number().optional(),
-    })
-    .nullable(),
-});

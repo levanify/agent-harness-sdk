@@ -2,12 +2,12 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  type Answers,
   type FailureCode,
   type Harness,
   type HarnessSession,
   type ItemStatus,
   type Prompt,
-  type Question,
   SessionLost,
   type SessionOptions,
   type ToolItem,
@@ -16,11 +16,18 @@ import {
   type TurnResult,
   type Usage,
 } from "@levanify/harness-core";
+import {
+  type CodexItem,
+  type CodexTurn,
+  type Notification,
+  notification,
+  request,
+  Started,
+  threadItem,
+} from "./codex-protocol.ts";
 import { RpcError, RpcPeer } from "./json-rpc.ts";
 import { baseEnv, endGroup, loginEnv, spawnGroup } from "./process.ts";
-
-// biome-ignore lint/suspicious/noExplicitAny: shapes from `codex app-server generate-ts`, pinned with the package.
-type Json = any;
+import { client, crashed, noServer, textOf } from "./wire.ts";
 
 export type CodexOptions = {
   /** Something else already isolates this process, and Codex's own sandbox cannot start inside it. */
@@ -43,10 +50,14 @@ const processConfig = [
   'shell_environment_policy.inherit="core"',
   "features.plugins=false",
   "features.memories=false",
+  // It would go on working, and paying, after a turn has ended.
+  "features.goals=false",
   "features.shell_snapshot=false",
   // Without this a dead connection is retried for ever.
   "features.unbounded_connection_retries=false",
   "features.default_mode_request_user_input=true",
+  // Our servers need no login of Codex's own. By default it looks for one in the system's keychain.
+  'mcp_oauth_credentials_store="file"',
 ];
 
 class CodexSession implements HarnessSession {
@@ -56,14 +67,17 @@ class CodexSession implements HarnessSession {
   readonly #options: SessionOptions;
   #turn: { context: TurnContext; reader: CodexReader; end(outcome: TurnOutcome): void } | undefined;
   #turnId: string | undefined;
-  /** Servers that failed before the first turn began. */
-  readonly #notices: string[];
+  /** Wanted before Codex had begun the turn. Until then it refuses to stop one. */
+  #stopping = false;
+  /** Servers it could not reach. It does not try again until it is started again. */
+  readonly #missing: readonly string[];
 
   static async start(options: SessionOptions, isolated: boolean): Promise<CodexSession> {
     const login = options.access.type === "login";
     const env = login ? loginEnv() : baseEnv(options.home);
     env.CODEX_HOME = login ? join(homedir(), ".codex") : options.home;
     const args = ["app-server", ...processConfig.flatMap((entry) => ["-c", entry])];
+    if (!login) args.push("-c", 'cli_auth_credentials_store="file"');
     if (options.tools === "mcp") {
       args.push("-c", "features.shell_tool=false", "-c", "features.unified_exec=false");
     }
@@ -71,16 +85,15 @@ class CodexSession implements HarnessSession {
     child.stderr.resume();
     const failed = new Promise<never>((_, reject) => child.once("error", reject));
     const rpc = new RpcPeer(child.stdout, child.stdin);
-    const notices: string[] = [];
+    const servers = connecting(options.mcpServers.map(({ name }) => name));
     rpc.onNotification = (method, params) => {
-      if (method === "mcpServer/startupStatus/updated" && params.status === "failed") {
-        notices.push(missing(params.name));
-      }
+      const message = notification(method, params);
+      if (message?.type === "mcpServer/startupStatus/updated") servers.heard(message.value);
     };
     try {
       return await Promise.race([
         failed,
-        CodexSession.#open(options, isolated, child, rpc, notices),
+        CodexSession.#open(options, isolated, child, rpc, servers.settled),
       ]);
     } catch (error) {
       await endGroup(child);
@@ -95,14 +108,14 @@ class CodexSession implements HarnessSession {
     isolated: boolean,
     child: ReturnType<typeof spawnGroup>,
     rpc: RpcPeer,
-    notices: string[],
+    settled: Promise<readonly string[]>,
   ): Promise<CodexSession> {
     await rpc.call("initialize", {
-      clientInfo: { name: "agent_harness_sdk", title: "Agent Harness SDK", version: "0.1.0" },
+      clientInfo: { ...client, title: "Agent Harness SDK" },
       capabilities: { experimentalApi: true, requestAttestation: false },
     });
     rpc.notify("initialized");
-    const { thread } = await rpc.call(options.resume ? "thread/resume" : "thread/start", {
+    const params = {
       ...(options.resume && { threadId: options.resume, excludeTurns: true }),
       model: options.model,
       cwd: options.workspace,
@@ -114,8 +127,11 @@ class CodexSession implements HarnessSession {
       ...(options.instructions && { developerInstructions: options.instructions }),
       ...(options.tools === "mcp" && { environments: [] }),
       config: threadConfig(options),
-    });
-    return new CodexSession(thread.id, options, child, rpc, notices);
+    };
+    const method = options.resume ? "thread/resume" : "thread/start";
+    const { thread } = await rpc.call(method, params, Started);
+    const missing = await Promise.race([settled, rpc.closed.then(() => [])]);
+    return new CodexSession(thread.id, options, child, rpc, missing);
   }
 
   private constructor(
@@ -123,33 +139,25 @@ class CodexSession implements HarnessSession {
     options: SessionOptions,
     child: ReturnType<typeof spawnGroup>,
     rpc: RpcPeer,
-    notices: string[],
+    missing: readonly string[],
   ) {
     this.id = id;
     this.#options = options;
     this.#child = child;
     this.#rpc = rpc;
-    this.#notices = notices;
+    this.#missing = missing;
     rpc.onNotification = (method, params) => this.#hear(method, params);
     rpc.onRequest = (method, params) => this.#asked(method, params);
-    void rpc.closed.then(() =>
-      this.#end({
-        result: {
-          status: "failed",
-          code: "harness",
-          message: "Codex stopped unexpectedly. Try again.",
-        },
-        usage: null,
-      }),
-    );
+    void rpc.closed.then(() => this.#end(crashed("Codex")));
   }
 
   async run({ text, images }: Prompt, context: TurnContext): Promise<TurnOutcome> {
-    for (const notice of this.#notices.splice(0)) context.notice(notice);
+    for (const name of this.#missing) context.notice(noServer(name));
+    this.#stopping = false;
     const outcome = new Promise<TurnOutcome>((resolve) => {
       this.#turn = { context, reader: new CodexReader(context), end: resolve };
     });
-    const { turn } = await this.#rpc.call("turn/start", {
+    const params = {
       threadId: this.id,
       input: [
         ...images.map(({ mediaType, data }) => ({
@@ -160,12 +168,13 @@ class CodexSession implements HarnessSession {
       ],
       ...(this.#options.effort && { effort: this.#options.effort }),
       summary: "auto",
-    });
-    if (this.#turn) this.#turnId = turn.id;
+    };
+    await this.#rpc.call("turn/start", params);
     return outcome;
   }
 
   async interrupt(): Promise<void> {
+    this.#stopping = true;
     if (!this.#turnId) return;
     await this.#rpc.call("turn/interrupt", { threadId: this.id, turnId: this.#turnId });
     // Interrupting a turn leaves its commands running.
@@ -176,14 +185,17 @@ class CodexSession implements HarnessSession {
     return endGroup(this.#child);
   }
 
-  #hear(method: string, params: Json): void {
-    if (method === "turn/started") this.#turnId = params.turn.id;
-    if (method === "mcpServer/startupStatus/updated" && params.status === "failed") {
-      if (this.#turn) this.#turn.context.notice(missing(params.name));
-      else this.#notices.push(missing(params.name));
+  #hear(method: string, params: unknown): void {
+    const message = notification(method, params);
+    if (!message) return;
+    // The turns of a sub-agent end too, and it is not the one who answers. What it does is shown.
+    if ("threadId" in message.value && message.value.threadId !== this.id && !isTool(message))
       return;
+    if (message.type === "turn/started") {
+      this.#turnId = message.value.turn.id;
+      if (this.#stopping) void this.interrupt().catch(() => {});
     }
-    const outcome = this.#turn?.reader.read(method, params);
+    const outcome = this.#turn?.reader.read(message);
     if (outcome) this.#end(outcome);
   }
 
@@ -194,95 +206,94 @@ class CodexSession implements HarnessSession {
     turn?.end(outcome);
   }
 
-  async #asked(method: string, params: Json): Promise<unknown> {
-    const context = this.#turn?.context;
-    if (!context) throw new Error("No turn is running.");
-    const approve = async (request: Parameters<typeof asApproval>[0]): Promise<boolean> => {
-      const answer = await context.ask(asApproval(request)).catch(() => undefined);
-      return answer?.type === "approval" && answer.decision !== "deny";
-    };
-    switch (method) {
+  async #asked(method: string, params: unknown): Promise<unknown> {
+    const turn = this.#turn;
+    if (!turn) throw new Error("No turn is running.");
+    const { context, reader } = turn;
+    /** A stopped turn ends by itself, so what Codex is told here does not matter. */
+    const approve: TurnContext["approve"] = (...call) =>
+      context.approve(...call).catch(() => false);
+    const asked = request(method, params);
+    switch (asked?.type) {
       case "item/commandExecution/requestApproval": {
-        const allowed = await approve({
-          title: params.reason ?? "Run a command",
-          kind: "command",
-          name: "shell",
-          input: { command: params.command, cwd: params.cwd },
-        });
+        const { command, cwd, reason } = asked.value;
+        const input = { command, cwd };
+        const allowed = await approve({ kind: "command", name: "shell", input }, reason);
         return { decision: allowed ? "accept" : "decline" };
       }
       case "item/fileChange/requestApproval": {
-        const allowed = await approve({
-          title: params.reason ?? "Change files",
-          kind: "edit",
-          name: "apply_patch",
-          input: { changes: this.#turn?.reader.changes(params.itemId) },
-        });
+        const { itemId, reason } = asked.value;
+        const input = reader.inputOf(itemId);
+        const allowed = await approve({ kind: "edit", name: "apply_patch", input }, reason);
         return { decision: allowed ? "accept" : "decline" };
       }
       case "mcpServer/elicitation/request": {
-        const meta = params._meta;
-        if (meta?.codex_approval_kind !== "mcp_tool_call") {
-          context.notice(`"${params.serverName}" asked for input, which is not supported yet.`);
+        const { serverName: server, _meta: meta } = asked.value;
+        if (meta?.codex_approval_kind !== "mcp_tool_call" || !meta.tool_name) {
+          context.notice(`"${server}" asked for input, which is not supported yet.`);
           return { action: "decline", content: null, _meta: null };
         }
-        const allowed = await approve({
-          title: `Use ${meta.tool_name} from ${params.serverName}`,
-          kind: "mcp",
-          name: meta.tool_name,
-          server: params.serverName,
-          input: meta.tool_params ?? {},
-        });
-        if (!allowed) this.#turn?.reader.declined(params.serverName, meta.tool_name);
+        const { tool_name: name, tool_params: input = {} } = meta;
+        const allowed = await approve({ kind: "mcp", name, server, input });
+        if (!allowed) reader.declined(server, name);
         return {
           action: allowed ? "accept" : "decline",
           content: allowed ? {} : null,
           _meta: null,
         };
       }
-      case "item/tool/requestUserInput":
-        return this.#question(params, context);
-      default:
+      case "item/tool/requestUserInput": {
+        const { itemId: id, questions: given } = asked.value;
+        const questions = given.map(({ id, question, options = [] }) => ({
+          ...{ id, text: question, multiple: false, options },
+        }));
+        const item: ToolItem = {
+          ...{ type: "tool", id, kind: "other", name: "request_user_input" },
+          input: { questions },
+        };
+        context.start(item);
+        const answers = await context.question(questions);
+        context.complete({ ...item, output: JSON.stringify(answers) }, "completed");
+        return { answers: answersFor(questions, answers) };
+      }
+      case undefined:
         throw new Error(`Unsupported: ${method}`);
     }
   }
-
-  async #question(params: Json, context: TurnContext): Promise<unknown> {
-    const questions: Question[] = params.questions.map((question: Json) => ({
-      id: question.id,
-      text: question.question,
-      multiple: false,
-      options: question.options ?? [],
-    }));
-    const item: ToolItem = {
-      type: "tool",
-      id: params.itemId,
-      kind: "other",
-      name: "request_user_input",
-      input: { questions },
-    };
-    context.start(item);
-    const answer = await context.ask({ type: "question", id: crypto.randomUUID(), questions });
-    const answers = answer.type === "question" ? answer.answers : {};
-    context.complete({ ...item, output: JSON.stringify(answers) }, "completed");
-    return {
-      answers: Object.fromEntries(questions.map(({ id }) => [id, { answers: answers[id] ?? [] }])),
-    };
-  }
 }
 
-function asApproval(request: {
-  title: string;
-  kind: "command" | "edit" | "mcp";
-  name: string;
-  server?: string;
-  input: unknown;
-}) {
-  return { type: "approval" as const, id: crypto.randomUUID(), ...request };
-}
+const answersFor = (questions: { id: string }[], answers: Answers) =>
+  Object.fromEntries(questions.map(({ id }) => [id, { answers: answers[id] ?? [] }]));
 
-const missing = (name: string) =>
-  `Could not connect to "${name}". Its tools are missing in this turn.`;
+const isTool = ({ type, value }: Notification): boolean =>
+  (type === "item/started" || type === "item/completed") && toolOf(value.item) !== undefined;
+
+/**
+ * Codex starts a turn without the tools of servers that are not there yet, and does not say so.
+ * `settled` has the names of those that cannot be used, once that is known of each.
+ */
+function connecting(names: readonly string[]) {
+  const waiting = new Set(names);
+  const missing: string[] = [];
+  let done = () => {};
+  const all = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  if (waiting.size === 0) done();
+  const late = setTimeout(done, 10_000);
+  return {
+    heard({ name, status }: { name: string; status: string }): void {
+      if (status === "starting") return;
+      if (status === "failed") missing.push(name);
+      waiting.delete(name);
+      if (waiting.size === 0) done();
+    },
+    settled: all.then(() => {
+      clearTimeout(late);
+      return [...missing, ...waiting];
+    }),
+  };
+}
 
 function threadConfig({ access, mcpServers }: SessionOptions): Record<string, unknown> {
   const config: Record<string, unknown> = {};
@@ -308,8 +319,8 @@ function threadConfig({ access, mcpServers }: SessionOptions): Record<string, un
   return config;
 }
 
-/** Translates one turn. Kept apart from the process so that recorded streams can test it. */
-export class CodexReader {
+/** Translates one turn. */
+class CodexReader {
   readonly #turn: TurnContext;
   readonly #tools = new Map<string, ToolItem>();
   readonly #reasoning = new Set<string>();
@@ -321,9 +332,9 @@ export class CodexReader {
     this.#turn = turn;
   }
 
-  changes(itemId: string): unknown {
-    const input = this.#tools.get(itemId)?.input as { changes?: unknown } | undefined;
-    return input?.changes;
+  /** What the user is asked to allow. The request itself only names the item. */
+  inputOf(itemId: string): unknown {
+    return this.#tools.get(itemId)?.input;
   }
 
   /** Codex reports these as failed, and its request does not name the item. */
@@ -331,54 +342,53 @@ export class CodexReader {
     this.#declined.add(`${server}/${name}`);
   }
 
-  read(method: string, params: Json): TurnOutcome | undefined {
-    switch (method) {
+  read({ type, value }: Notification): TurnOutcome | undefined {
+    switch (type) {
       case "turn/started":
-        this.#turnId = params.turn.id;
+        this.#turnId = value.turn.id;
         return undefined;
+      case "turn/completed":
+        return { result: resultOf(value.turn), usage: this.#usage };
       case "item/started":
-        this.#started(params.item);
-        return undefined;
-      case "item/agentMessage/delta":
-        this.#turn.delta(params.itemId, params.delta);
-        return undefined;
-      case "item/reasoning/summaryTextDelta":
-        this.#reason(params.itemId);
-        this.#turn.delta(params.itemId, params.delta);
-        return undefined;
-      case "item/reasoning/summaryPartAdded":
-        if (params.summaryIndex > 0) this.#turn.delta(params.itemId, "\n\n");
-        return undefined;
-      case "item/commandExecution/outputDelta":
-        this.#turn.delta(params.itemId, params.delta);
+        this.#started(value.item);
         return undefined;
       case "item/completed":
-        this.#completed(params.item);
+        this.#completed(value.item);
+        return undefined;
+      case "item/agentMessage/delta":
+      case "item/commandExecution/outputDelta":
+        this.#turn.delta(value.itemId, value.delta);
+        return undefined;
+      case "item/reasoning/summaryTextDelta":
+        this.#reason(value.itemId);
+        this.#turn.delta(value.itemId, value.delta);
+        return undefined;
+      case "item/reasoning/summaryPartAdded":
+        if (value.summaryIndex > 0) this.#turn.delta(value.itemId, "\n\n");
         return undefined;
       case "thread/tokenUsage/updated": {
         // A resumed thread first repeats the usage of its last turn.
-        if (params.turnId !== this.#turnId) return undefined;
-        const { last } = params.tokenUsage;
+        if (value.turnId !== this.#turnId) return undefined;
+        const { last } = value.tokenUsage;
         this.#usage.inputTokens += last.inputTokens;
         this.#usage.cachedInputTokens += last.cachedInputTokens;
         this.#usage.outputTokens += last.outputTokens;
         return undefined;
       }
-      case "turn/completed":
-        return { result: resultOf(params.turn), usage: this.#usage };
-      default:
-        return undefined;
+      case "mcpServer/startupStatus/updated":
+        return undefined; // Read when the session starts.
     }
   }
 
-  #started(item: Json): void {
+  #started(item: CodexItem): void {
+    const { id } = item;
     if (item.type === "agentMessage") {
-      this.#turn.start({ type: "message", id: item.id, role: "assistant", text: item.text ?? "" });
+      this.#turn.start({ type: "message", id, role: "assistant", text: "" });
       return;
     }
-    const tool = toolOf(item);
+    const tool = toolOf(item)?.tool;
     if (!tool) return;
-    this.#tools.set(tool.id, tool);
+    this.#tools.set(id, tool);
     this.#turn.start(tool);
   }
 
@@ -388,77 +398,76 @@ export class CodexReader {
     this.#turn.start({ type: "reasoning", id, text: "" });
   }
 
-  #completed(item: Json): void {
-    if (item.type === "agentMessage") {
-      if (item.text) {
-        this.#turn.complete(
-          { type: "message", id: item.id, role: "assistant", text: item.text },
-          "completed",
-        );
-      }
+  #completed(item: CodexItem): void {
+    const { id } = item;
+    const read = threadItem(item.type, item);
+    if (read?.type === "agentMessage") {
+      const { text } = read.value;
+      if (text) this.#turn.complete({ type: "message", id, role: "assistant", text }, "completed");
       return;
     }
-    if (item.type === "reasoning") {
-      const text = (item.summary ?? []).join("\n\n");
-      if (text) this.#turn.complete({ type: "reasoning", id: item.id, text }, "completed");
+    if (read?.type === "reasoning") {
+      const text = read.value.summary.join("\n\n");
+      if (text) this.#turn.complete({ type: "reasoning", id, text }, "completed");
       return;
     }
-    const tool = toolOf(item);
-    if (!tool) return;
-    this.#tools.delete(tool.id);
-    const declined =
-      item.status === "failed" && this.#declined.delete(`${tool.server}/${tool.name}`);
-    this.#turn.complete(tool, declined ? "declined" : statusOf(item.status));
+    const done = toolOf(item);
+    if (!done) return;
+    const { tool, status } = done;
+    this.#tools.delete(id);
+    const declined = status === "failed" && this.#declined.delete(`${tool.server}/${tool.name}`);
+    this.#turn.complete(tool, declined ? "declined" : status);
   }
 }
 
-function toolOf(item: Json): ToolItem | undefined {
-  const base = { type: "tool" as const, id: item.id };
-  switch (item.type) {
-    case "commandExecution":
+/** `status` counts once the item is completed. */
+function toolOf(item: CodexItem): { tool: ToolItem; status: ItemStatus } | undefined {
+  const base = { type: "tool", id: item.id } as const;
+  const read = threadItem(item.type, item);
+  switch (read?.type) {
+    case "commandExecution": {
+      const { command, cwd, aggregatedOutput: output, status } = read.value;
+      const call = { kind: "command", name: "shell", input: { command, cwd } } as const;
+      return { tool: { ...base, ...call, ...(output && { output }) }, status: statusOf(status) };
+    }
+    case "fileChange": {
+      const { changes, status } = read.value;
+      const call = { kind: "edit", name: "apply_patch", input: { changes } } as const;
+      return { tool: { ...base, ...call }, status: statusOf(status) };
+    }
+    case "mcpToolCall": {
+      const { tool: name, server, arguments: input, result, error, status } = read.value;
+      const output = error?.message ?? (result && textOf(result.content));
+      const call = { kind: "mcp", name, server, input } as const;
       return {
-        ...base,
-        kind: "command",
-        name: "shell",
-        input: { command: item.command, cwd: item.cwd },
-        ...(item.aggregatedOutput && { output: item.aggregatedOutput }),
+        tool: { ...base, ...call, ...(output !== undefined && { output }) },
+        status: statusOf(status),
       };
-    case "fileChange":
-      return { ...base, kind: "edit", name: "apply_patch", input: { changes: item.changes } };
-    case "mcpToolCall":
-      return {
-        ...base,
-        kind: "mcp",
-        name: item.tool,
-        server: item.server,
-        input: item.arguments,
-        ...((item.result || item.error) && {
-          output: item.error?.message ?? textOf(item.result?.content),
-        }),
-      };
+    }
     case "webSearch":
-      return { ...base, kind: "other", name: "web_search", input: { query: item.query } };
-    default:
+      return {
+        tool: { ...base, kind: "other", name: "web_search", input: { query: read.value.query } },
+        status: "completed",
+      };
+    case "agentMessage":
+    case "reasoning":
+    case undefined:
       return undefined;
   }
 }
 
-function textOf(content: Json): string {
-  if (!Array.isArray(content)) return "";
-  return content.map((part) => (part.type === "text" ? part.text : `[${part.type}]`)).join("\n");
-}
+const statusOf = (status: string): ItemStatus =>
+  status === "failed" || status === "declined" ? status : "completed";
 
-function statusOf(status: string | undefined): ItemStatus {
-  return status === "failed" || status === "declined" ? status : "completed";
-}
-
-function resultOf(turn: Json): TurnResult {
-  if (turn.status === "completed") return { status: "completed" };
-  if (turn.status === "interrupted") return { status: "interrupted" };
-  const info = turn.error?.codexErrorInfo;
-  const kind = typeof info === "string" ? info : (Object.keys(info ?? {})[0] ?? "other");
-  const http = typeof info === "object" ? info?.[kind]?.httpStatusCode : undefined;
-  const [code, message] = failures[http ? `http${http}` : kind] ?? [
+function resultOf({ status, error }: CodexTurn): TurnResult {
+  if (status === "completed" || status === "interrupted") return { status };
+  const info = error?.codexErrorInfo ?? "other";
+  const [kind, http] =
+    typeof info === "string"
+      ? [info, undefined]
+      : (Object.entries(info).map(([name, value]) => [name, value.httpStatusCode] as const)[0] ??
+        []);
+  const [code, message] = failures[http ? `http${http}` : (kind ?? "")] ?? [
     "provider",
     "OpenAI could not answer. Try again shortly.",
   ];

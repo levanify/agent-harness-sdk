@@ -11,11 +11,13 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
   describe(id, () => {
     let world: Awaited<ReturnType<typeof setup>>;
     beforeAll(async () => {
-      world = await setup([harness]);
+      world = await setup([harness], [new URL(dead.url).host]);
     });
     afterAll(() => world.close());
 
     const conversation: typeof world.conversation = (settings) => world.conversation(settings);
+    /** Nothing listens there. */
+    const dead = { name: "dead", url: "http://127.0.0.1:9/mcp" };
     const allow = () => ({ type: "approval", decision: "allow" }) as const;
 
     it("streams a reply and reports usage", async () => {
@@ -25,10 +27,25 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
       expect(streamed.length).toBeGreaterThan(1);
       expect(streamed.join("").trim()).toBe("hello from the model");
       expect(resultIn(events)).toEqual({ status: "completed" });
-      expect(ofType(events, "turn.ended")[0]?.usage).toMatchObject({
-        inputTokens: expect.any(Number),
+      expect(ofType(events, "turn.ended")[0]?.usage).toEqual({
+        inputTokens: 100,
+        cachedInputTokens: 40,
         outputTokens: 20,
       });
+    });
+
+    it("shows what the model thinks apart from what it says", async () => {
+      const events = await world.turn(await conversation(), id, "think hello");
+      const said = ofType(events, "item.completed").map(({ item }) =>
+        item.type === "tool" ? item.name : [item.type, item.text.trim()],
+      );
+      expect(said.slice(1)).toEqual([
+        ["reasoning", "Let me think. hello"],
+        ["message", "hello"],
+      ]);
+      const [thought] = ofType(events, "item.started");
+      expect(thought?.item.type).toBe("reasoning");
+      expect(ofType(events, "item.delta")[0]?.itemId).toBe(thought?.item.id);
     });
 
     it("asks before an MCP tool, runs it with the real token and shows the result", async () => {
@@ -92,6 +109,8 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
       });
       expect(ofType(events, "request.resolved")).toMatchObject([{ outcome: "answered" }]);
       expect(replyIn(events)).toContain("Blue");
+      // Whoever takes over knows what was answered.
+      expect(toolsIn(events)[0]?.output).toContain("Blue");
     });
 
     it("sees images, and still does in the next turn", async () => {
@@ -130,6 +149,114 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
       const without = await conversation();
       await world.turn(without, id, "shell echo hi > made.txt", { request: allow });
       expect(await readdir(join(world.root, without, "workspace"))).toEqual([]);
+    });
+
+    it("asks before it writes a file, and says that it was a file", async () => {
+      const on = await conversation({ tools: "workspace" });
+      const path = join(workspace ?? join(world.root, on, "workspace"), "note.txt");
+      const events = await world.turn(on, id, `write ${path} hello`, { request: allow });
+      const [opened, ...others] = ofType(events, "request.opened");
+      expect(others).toEqual([]);
+      expect(opened?.request).toMatchObject({ type: "approval", kind: "edit" });
+      expect(JSON.stringify(opened)).toContain("note.txt");
+      expect(toolsIn(events)).toMatchObject([{ kind: "edit", status: "completed" }]);
+      const made = await readFile(join(world.root, on, "workspace", "note.txt"), "utf8");
+      expect(made.trim()).toBe("hello");
+    });
+
+    it("asks before any command, however harmless", async () => {
+      const on = await conversation({ tools: "workspace" });
+      const events = await world.turn(on, id, "shell pwd", { request: allow });
+      expect(ofType(events, "request.opened")).toHaveLength(1);
+    });
+
+    it("says which server is missing, and answers without it", async () => {
+      const on = await conversation({ mcpServers: [dead, { ...world.probe, trusted: true }] });
+      // The second turn too, in which the program may not try again.
+      for (const _ of [1, 2]) {
+        const events = await world.turn(on, id, 'mcp add {"a":2,"b":3}');
+        expect(ofType(events, "notice").map(({ message }) => message)).toEqual([
+          expect.stringContaining('"dead"'),
+        ]);
+        expect(replyIn(events)).toContain("sum=5");
+        expect(resultIn(events)).toEqual({ status: "completed" });
+      }
+    });
+
+    it("waits for a server that is slow to start", async () => {
+      world.mcp.slowDown(1_000);
+      const on = await conversation({ mcpServers: [{ ...world.probe, trusted: true }] });
+      const events = await world.turn(on, id, 'mcp add {"a":2,"b":3}');
+      world.mcp.slowDown(0);
+      expect(ofType(events, "notice")).toEqual([]);
+      expect(replyIn(events)).toContain("sum=5");
+    });
+
+    it("does not take half a reply for a whole one when the connection breaks", async () => {
+      const whole = "a b c d e f g h i j k l m n o p";
+      const events = await world.turn(await conversation(), id, `cut ${whole}`);
+      const replies = ofType(events, "item.completed").flatMap(({ item, status }) =>
+        item.type === "message" && item.role === "assistant" && status === "completed"
+          ? [item.text.trim()]
+          : [],
+      );
+      // Not every program asks again. One that does not has to say so.
+      expect(replies).toEqual(resultIn(events)?.status === "completed" ? [whole] : []);
+    });
+
+    it("says when the provider has had enough", async () => {
+      const events = await world.turn(await conversation(), id, "refuse 429");
+      expect(resultIn(events)).toMatchObject({ status: "failed", code: "rate_limit" });
+    });
+
+    it("does not claim to know how a tool ended that was running when it was stopped", async () => {
+      const on = await conversation({ mcpServers: [{ ...world.probe, trusted: true }] });
+      const calls = world.mcp.calls.length;
+      const stopped = await world.turn(on, id, "mcp wait {}", {
+        event: async ({ type }) => {
+          if (type !== "item.started") return;
+          await expect
+            .poll(() => world.mcp.calls.length, { timeout: 20_000 })
+            .toBeGreaterThan(calls);
+          await world.engine.interrupt(on);
+        },
+      });
+      world.mcp.goOn();
+      expect(resultIn(stopped)).toEqual({ status: "interrupted" });
+      expect(toolsIn(stopped)).toMatchObject([{ name: "wait", status: "interrupted" }]);
+      expect(toolsIn(stopped)[0]?.output).toBeUndefined();
+      expect(replyIn(await world.turn(on, id, "say hello"))).toBe("hello");
+      expect(JSON.stringify(world.model.seen.at(-1)?.body)).toContain("probe.wait");
+    });
+
+    it("stops while it waits for the user, whose silence is not a no", async () => {
+      for (const text of ['mcp add {"a":2,"b":3}', "ask"]) {
+        const on = await conversation({ mcpServers: [world.probe] });
+        const events = await world.turn(on, id, text, {
+          event: ({ type }) => {
+            if (type === "request.opened") void world.engine.interrupt(on);
+          },
+        });
+        expect(resultIn(events)).toEqual({ status: "interrupted" });
+        expect(toolsIn(events)).toMatchObject([{ status: "interrupted" }]);
+        expect(replyIn(events)).toBe("");
+      }
+    });
+
+    it("stops at once, however early it is asked", async () => {
+      const on = await conversation();
+      await world.turn(on, id, "say hello");
+      const calls = world.model.seen.length;
+      const events = await world.turn(on, id, "slow", {
+        event: ({ type }) => {
+          // The user's own message. The harness is only now being told of it.
+          if (type === "item.completed") setTimeout(() => void world.engine.interrupt(on), 5);
+        },
+      });
+      expect(resultIn(events)).toEqual({ status: "interrupted" });
+      // The model needs ten seconds for its whole answer.
+      expect(replyIn(events).split(" ").length).toBeLessThan(25);
+      expect(world.model.seen.length - calls).toBeLessThan(3);
     });
 
     it("stops when asked, and carries on with what it knew", async () => {

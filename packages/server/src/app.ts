@@ -1,4 +1,27 @@
-import { type Conversation, type Engine, HarnessError, isLogEvent } from "@levanify/harness-core";
+import {
+  type Answer,
+  type ApiError,
+  type ApiKey,
+  type ClientConversation,
+  type Conversation,
+  ConversationSettings,
+  Effort,
+  type Engine,
+  HarnessError,
+  type Image,
+  ImageType,
+  isLogEvent,
+  type Message,
+  type NewConnection,
+  type Offer,
+  type PageEnd,
+  type SavedConnection,
+  type SavedKey,
+  type Sent,
+  type Settings,
+  ToolAccess,
+  type UserToken,
+} from "@levanify/harness-core";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -17,36 +40,45 @@ export type AppOptions = {
   checkUrl(url: string): void;
 };
 
+/**
+ * A schema for each field of `T`, so that a field added to the SDK does not compile until this file
+ * says what HTTP lets in. The limits here are the server's own.
+ */
+type Fields<T> = { [K in keyof T]-?: z.ZodType<T[K]> };
 const text = (max: number) => z.string().trim().min(1).max(max);
 const name = z
   .string()
   .regex(/^[a-z][a-z0-9-]{0,31}$/, "Use lowercase letters, digits and dashes.");
 
-const Settings = z.strictObject({
-  title: text(200).optional(),
-  instructions: z.string().max(50_000).optional(),
-  tools: z.enum(["mcp", "workspace"]).optional(),
-  approval: z.enum(["ask", "auto"]).optional(),
-  connections: z.array(name).max(50).nullable().optional(),
-});
+const SettingsBody = z.strictObject({
+  title: text(200).exactOptional(),
+  instructions: z.string().max(50_000).exactOptional(),
+  tools: ToolAccess.exactOptional(),
+  approval: ConversationSettings.shape.approval.exactOptional(),
+  connections: z.array(name).max(50).nullable().exactOptional(),
+} satisfies Fields<Settings>);
 const MAX_IMAGES = 5;
 /** Of base64: 3.75 MB, the least that a provider takes. */
 const IMAGE_CHARS = 5_000_000;
-const magic = { "image/png": "iVBORw0KGgo", "image/jpeg": "/9j/", "image/webp": "UklGR" } as const;
+const magic: Record<ImageType, string> = {
+  "image/png": "iVBORw0KGgo",
+  "image/jpeg": "/9j/",
+  "image/webp": "UklGR",
+};
 const ImageBody = z
   .strictObject({
-    mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    mediaType: ImageType,
     data: z.base64().max(IMAGE_CHARS, "An image may have 3.75 MB. Make it smaller."),
-  })
+  } satisfies Fields<Image>)
   .refine(({ mediaType, data }) => data.startsWith(magic[mediaType]), "This is not such an image.");
-const Message = z.strictObject({
+const MessageBody = z.strictObject({
   text: z.string().max(500_000),
-  images: z.array(ImageBody).max(MAX_IMAGES).optional(),
-  context: z.string().max(100_000).optional(),
+  images: z.array(ImageBody).max(MAX_IMAGES).exactOptional(),
+  context: z.string().max(100_000).exactOptional(),
   model: text(200),
-  effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
-});
-const AnswerBody = z.discriminatedUnion("type", [
+  effort: Effort.exactOptional(),
+} satisfies Fields<Message>);
+const AnswerBody: z.ZodType<Answer> = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("approval"),
     decision: z.enum(["allow", "allow_always", "deny"]),
@@ -62,14 +94,16 @@ const apiKey = z
   .min(8)
   .max(5_000)
   .regex(/^[\x21-\x7e]+$/, "This key has a character that keys never have. Copy it again.");
-const Key = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("anthropic"), apiKey, baseUrl: z.url().optional() }),
-  z.strictObject({ type: z.literal("openai"), apiKey, baseUrl: z.url().optional() }),
-  z.strictObject({ type: z.literal("gemini"), apiKey, baseUrl: z.url().optional() }),
+const KeyBody: z.ZodType<ApiKey> = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.enum(["anthropic", "openai", "gemini"]),
+    apiKey,
+    baseUrl: z.url().exactOptional(),
+  }),
   z.strictObject({ type: z.literal("bedrock"), apiKey, region: text(40) }),
 ]);
-const KeyType = z.enum(["anthropic", "openai", "gemini", "bedrock"]);
-const Connection = z.strictObject({
+const KeyType: z.ZodType<ApiKey["type"]> = z.enum(["anthropic", "openai", "gemini", "bedrock"]);
+const ConnectionBody = z.strictObject({
   url: z.url(),
   headers: z
     .record(
@@ -79,30 +113,30 @@ const Connection = z.strictObject({
         .max(10_000)
         .regex(/^[\t\x20-\x7e]*$/, "A header has only plain letters, digits and signs."),
     )
-    .optional(),
-  trusted: z.boolean().optional(),
-});
-const Token = z.strictObject({
+    .exactOptional(),
+  trusted: z.boolean().exactOptional(),
+} satisfies Fields<NewConnection>);
+const TokenBody = z.strictObject({
   user: text(200),
   seconds: z.int().min(60).max(86_400).default(3_600),
 });
+/** The last conversation of the page before. */
+const PageQuery = z.union([
+  z.strictObject({ updatedAt: z.string(), id: z.string() } satisfies Fields<PageEnd>),
+  z.strictObject({}).transform(() => undefined),
+]);
 
 export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOptions) {
   const app = new Hono<{ Variables: { caller: Caller; conversation: Conversation } }>();
 
   app.onError((error, c) => {
     if (error instanceof HarnessError) {
-      return c.json({ error: { code: error.code, message: error.message } }, error.status);
+      return c.json(failure(error.code, error.message), error.status);
     }
     console.error(error);
-    return c.json(
-      { error: { code: "internal", message: "Something went wrong on the server." } },
-      500,
-    );
+    return c.json(failure("internal", "Something went wrong on the server."), 500);
   });
-  app.notFound((c) =>
-    c.json({ error: { code: "not_found", message: "There is nothing here." } }, 404),
-  );
+  app.notFound((c) => c.json(failure("not_found", "There is nothing here."), 404));
 
   app.get("/health", (c) => c.json({ ok: true }));
   if (origins.length > 0) {
@@ -116,8 +150,15 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
       }),
     );
   }
-  const small = bodyLimit({ maxSize: 2_000_000 });
-  const withImages = bodyLimit({ maxSize: MAX_IMAGES * IMAGE_CHARS + 2_000_000 });
+  const upTo = (maxSize: number) =>
+    bodyLimit({
+      maxSize,
+      onError() {
+        throw new HarnessError("invalid", "This is too much at once. Send less.");
+      },
+    });
+  const small = upTo(2_000_000);
+  const withImages = upTo(MAX_IMAGES * IMAGE_CHARS + 2_000_000);
   app.use("/v1/*", (c, next) =>
     c.req.path.endsWith("/messages") ? withImages(c, next) : small(c, next),
   );
@@ -140,24 +181,29 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
   app.post("/v1/tokens", async (c) => {
     if (c.get("caller").role !== "server")
       throw new HarnessError("forbidden", "Only the server key can do this.");
-    const { user, seconds } = await read(c.req.raw, Token);
-    return c.json({ token: await auth.issue(user, seconds), user, expiresIn: seconds });
+    const { user, seconds } = await read(c.req.raw, TokenBody);
+    const token = await auth.issue(user, seconds);
+    return c.json({ token, user, expiresIn: seconds } satisfies UserToken);
   });
 
-  app.get("/v1/models", async (c) => c.json({ models: engine.models, tools: engine.tools }));
+  app.get("/v1/models", async (c) =>
+    c.json({ models: engine.models, tools: engine.tools } satisfies Offer),
+  );
 
   app.get("/v1/keys", (c) =>
     c.json({
-      keys: vault.keys(c.get("caller").owner).map((key) => ({
-        type: key.type,
-        hint: key.apiKey.slice(-4),
-        ...("baseUrl" in key && key.baseUrl && { baseUrl: key.baseUrl }),
-        ...("region" in key && { region: key.region }),
-      })),
+      keys: vault.keys(c.get("caller").owner).map(
+        (key): SavedKey => ({
+          type: key.type,
+          hint: key.apiKey.slice(-4),
+          ...("baseUrl" in key && key.baseUrl && { baseUrl: key.baseUrl }),
+          ...("region" in key && { region: key.region }),
+        }),
+      ),
     }),
   );
   app.put("/v1/keys", async (c) => {
-    const key = await read(c.req.raw, Key);
+    const key = await read(c.req.raw, KeyBody);
     if ("baseUrl" in key && key.baseUrl) checkUrl(key.baseUrl);
     vault.putKey(c.get("caller").owner, key);
     return c.body(null, 204);
@@ -169,18 +215,18 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
 
   app.get("/v1/connections", (c) =>
     c.json({
-      connections: vault
-        .connections(c.get("caller").owner)
-        .map(({ name, url, headers, trusted }) => ({
+      connections: vault.connections(c.get("caller").owner).map(
+        ({ name, url, headers, trusted }): SavedConnection => ({
           name,
           url,
           headers: Object.keys(headers ?? {}),
           trusted: trusted ?? false,
-        })),
+        }),
+      ),
     }),
   );
   app.put("/v1/connections/:name", async (c) => {
-    const connection = await read(c.req.raw, Connection);
+    const connection = await read(c.req.raw, ConnectionBody);
     checkUrl(connection.url);
     vault.putConnection(c.get("caller").owner, {
       name: parse(name, c.req.param("name")),
@@ -193,16 +239,18 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
     return c.body(null, 204);
   });
 
-  app.get("/v1/conversations", async (c) =>
-    c.json({ conversations: (await engine.listConversations(c.get("caller").owner)).map(shown) }),
-  );
+  app.get("/v1/conversations", async (c) => {
+    const after = parse(PageQuery, c.req.query());
+    const page = await engine.listConversations(c.get("caller").owner, after);
+    return c.json({ conversations: page.map(shown) });
+  });
   app.post("/v1/conversations", async (c) => {
-    const settings = await read(c.req.raw, Settings);
+    const settings = await read(c.req.raw, SettingsBody);
     return c.json(shown(await engine.createConversation(c.get("caller").owner, settings)), 201);
   });
   app.get("/v1/conversations/:id", (c) => c.json(shown(c.get("conversation"))));
   app.patch("/v1/conversations/:id", async (c) => {
-    const settings = await read(c.req.raw, Settings);
+    const settings = await read(c.req.raw, SettingsBody);
     return c.json(shown(await engine.updateConversation(c.get("conversation").id, settings)));
   });
   app.delete("/v1/conversations/:id", async (c) => {
@@ -211,7 +259,13 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
   });
 
   app.post("/v1/conversations/:id/messages", async (c) =>
-    c.json(await engine.send(c.get("conversation").id, await read(c.req.raw, Message)), 202),
+    c.json(
+      (await engine.send(
+        c.get("conversation").id,
+        await read(c.req.raw, MessageBody),
+      )) satisfies Sent,
+      202,
+    ),
   );
   app.get("/v1/conversations/:id/images/:image", async (c) => {
     const { mediaType, data } = await engine.image(c.get("conversation").id, c.req.param("image"));
@@ -260,7 +314,11 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
   return app;
 }
 
-function shown({ owner: _, ...conversation }: Conversation) {
+const failure = (code: ApiError["error"]["code"], message: string): ApiError => ({
+  error: { code, message },
+});
+
+function shown({ owner: _, ...conversation }: Conversation): ClientConversation {
   return conversation;
 }
 

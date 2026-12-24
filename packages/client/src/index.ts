@@ -1,12 +1,17 @@
 import type {
   Answer,
-  Conversation,
-  ConversationSettings,
-  Effort,
+  ApiError,
+  ApiKey,
+  ClientConversation,
   HarnessEvent,
-  Image,
-  Model,
-  ToolAccess,
+  Message,
+  NewConnection,
+  Offer,
+  PageEnd,
+  SavedConnection,
+  SavedKey,
+  Sent,
+  Settings,
 } from "@levanify/harness-core";
 
 export type * from "@levanify/harness-core";
@@ -21,19 +26,10 @@ export type ClientOptions = {
   fetch?: typeof fetch;
 };
 
-export type ClientConversation = Omit<Conversation, "owner">;
-export type Settings = Partial<ConversationSettings> & { title?: string };
-export type NewKey =
-  | { type: "anthropic" | "openai" | "gemini"; apiKey: string; baseUrl?: string }
-  | { type: "bedrock"; apiKey: string; region: string };
-export type SavedKey = { type: NewKey["type"]; hint: string; baseUrl?: string; region?: string };
-export type NewConnection = { url: string; headers?: Record<string, string>; trusted?: boolean };
-export type SavedConnection = { name: string; url: string; headers: string[]; trusted: boolean };
-
 export class HarnessClientError extends Error {
-  readonly code: string;
+  readonly code: ApiError["error"]["code"];
   readonly status: number;
-  constructor(code: string, message: string, status: number) {
+  constructor(code: ApiError["error"]["code"], message: string, status: number) {
     super(message);
     this.name = "HarnessClientError";
     this.code = code;
@@ -41,14 +37,8 @@ export class HarnessClientError extends Error {
   }
 }
 
-export type NewMessage = {
-  text: string;
-  images?: Image[];
-  /** For the model only, such as what the user has selected or what a memory found. */
-  context?: string;
-  model: string;
-  effort?: Effort;
-};
+/** The server says something every 15 seconds. Without that, the connection is dead. */
+const SILENT_MS = 45_000;
 
 export function createHarnessClient(options: ClientOptions) {
   const base = options.baseUrl.replace(/\/$/, "");
@@ -67,7 +57,8 @@ export function createHarnessClient(options: ClientOptions) {
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
     if (response.ok) return response;
-    const { error } = await response.json().catch(() => ({ error: undefined }));
+    // Something in between may have answered, with anything.
+    const { error }: Partial<ApiError> = await response.json().catch(() => ({}));
     throw new HarnessClientError(
       error?.code ?? "internal",
       error?.message ?? `The server answered ${response.status}.`,
@@ -82,11 +73,11 @@ export function createHarnessClient(options: ClientOptions) {
   const one = (id: string) => `/conversations/${encodeURIComponent(id)}`;
 
   return {
-    models: () => json<{ models: Model[]; tools: ToolAccess[] }>("GET", "/models"),
+    models: () => json<Offer>("GET", "/models"),
 
     keys: async () => (await json<{ keys: SavedKey[] }>("GET", "/keys")).keys,
-    putKey: (key: NewKey) => done("PUT", "/keys", key),
-    removeKey: (type: NewKey["type"]) => done("DELETE", `/keys/${type}`),
+    putKey: (key: ApiKey) => done("PUT", "/keys", key),
+    removeKey: (type: ApiKey["type"]) => done("DELETE", `/keys/${type}`),
 
     connections: async () =>
       (await json<{ connections: SavedConnection[] }>("GET", "/connections")).connections,
@@ -94,8 +85,12 @@ export function createHarnessClient(options: ClientOptions) {
       done("PUT", `/connections/${encodeURIComponent(name)}`, connection),
     removeConnection: (name: string) => done("DELETE", `/connections/${encodeURIComponent(name)}`),
 
-    conversations: async () =>
-      (await json<{ conversations: ClientConversation[] }>("GET", "/conversations")).conversations,
+    /** The ones used last come first, 200 at a time. For more, pass the last one you have. */
+    conversations: async (after?: PageEnd) => {
+      const query = after && new URLSearchParams({ updatedAt: after.updatedAt, id: after.id });
+      const path = query ? `/conversations?${query}` : "/conversations";
+      return (await json<{ conversations: ClientConversation[] }>("GET", path)).conversations;
+    },
     createConversation: (settings: Settings = {}) =>
       json<ClientConversation>("POST", "/conversations", settings),
     conversation: (id: string) => json<ClientConversation>("GET", one(id)),
@@ -104,8 +99,7 @@ export function createHarnessClient(options: ClientOptions) {
     deleteConversation: (id: string) => done("DELETE", one(id)),
 
     /** Starts a turn. The model decides which harness runs it. */
-    send: (id: string, message: NewMessage) =>
-      json<{ turnId: string }>("POST", `${one(id)}/messages`, message),
+    send: (id: string, message: Message) => json<Sent>("POST", `${one(id)}/messages`, message),
     answer: (id: string, requestId: string, answer: Answer) =>
       done("POST", `${one(id)}/requests/${encodeURIComponent(requestId)}`, answer),
     /** An image of a message, by the id in the message. */
@@ -120,6 +114,7 @@ export function createHarnessClient(options: ClientOptions) {
     ): AsyncGenerator<HarnessEvent> {
       let seen = after;
       let failures = 0;
+      let refused = false;
       while (!signal?.aborted) {
         try {
           const response = await call("GET", `${one(id)}/events?after=${seen}`, undefined, {
@@ -127,15 +122,18 @@ export function createHarnessClient(options: ClientOptions) {
           });
           for await (const event of readEvents(response)) {
             failures = 0;
+            refused = false;
             if ("seq" in event) seen = event.seq;
             yield event;
           }
         } catch (error) {
           if (signal?.aborted) return;
-          const fatal = error instanceof HarnessClientError && error.status < 500;
+          const status = error instanceof HarnessClientError ? error.status : 500;
           // A token that ran out while the stream was open is replaced once.
-          const expired = fatal && error.status === 401 && typeof options.token === "function";
-          if (fatal && !(expired && failures === 0) && error.status !== 429) throw error;
+          const expired: boolean =
+            status === 401 && typeof options.token === "function" && !refused;
+          if (status < 500 && status !== 429 && !expired) throw error;
+          refused ||= expired;
         }
         const wait = Math.min(10_000, 250 * 2 ** failures++);
         await new Promise((resolve) => setTimeout(resolve, wait));
@@ -153,7 +151,8 @@ async function* readEvents(response: Response): AsyncGenerator<HarnessEvent> {
   let rest = "";
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const silent = setTimeout(() => void reader.cancel().catch(() => {}), SILENT_MS);
+      const { done, value } = await reader.read().finally(() => clearTimeout(silent));
       if (done) return;
       const lines = (rest + value).split("\n");
       rest = lines.pop() ?? "";

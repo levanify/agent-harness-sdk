@@ -1,7 +1,7 @@
-import type { Effort, Model } from "./contracts.ts";
+import { Effort, HarnessId, type Model } from "./contracts.ts";
 import { HarnessError } from "./errors.ts";
 
-const all: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
+const all = Effort.options;
 
 /** Labs add models often, so `modelFor` also accepts ids that are not listed here. */
 export const defaultModels: readonly Model[] = [
@@ -26,25 +26,25 @@ export const defaultModels: readonly Model[] = [
   },
 ];
 
-const families: readonly [RegExp, Model["harness"]][] = [
+const families: Record<HarnessId, RegExp> = {
   // Also as Amazon Bedrock writes it: `global.anthropic.claude-opus-5-6`.
-  [/^([a-z]+\.)?(anthropic\.)?claude-/, "claude"],
-  [/^(gpt-|o\d|codex-)/, "codex"],
-  [/^gemini-/, "antigravity"],
-];
+  claude: /^([a-z]+\.)?(anthropic\.)?claude-/,
+  codex: /^(gpt-|o\d|codex-)/,
+  antigravity: /^gemini-/,
+};
 
 /** A model always runs in its own lab's harness. */
 export function modelFor(id: string, models: readonly Model[] = defaultModels): Model {
   const known = models.find((model) => model.id === id);
   if (known) return known;
-  const family = families.find(([pattern]) => pattern.test(id));
-  if (!family) {
+  const harness = HarnessId.options.find((one) => families[one].test(id));
+  if (!harness) {
     throw new HarnessError(
       "invalid",
       `No harness runs "${id}". Use a Claude, GPT or Gemini model id, or add it to \`models\`.`,
     );
   }
-  return { id, label: id, harness: family[1], efforts: all };
+  return { id, label: id, harness, efforts: all };
 }
 
 /** The highest level the model supports that is not above the one asked for. */
