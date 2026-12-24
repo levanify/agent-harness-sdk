@@ -631,6 +631,25 @@ describe("a process", () => {
     expect(order).toEqual(["start", "ended", "start", "ended", "folder removed"]);
   });
 
+  it("can be stopped while it waits for the one before it to end", async () => {
+    const { harness, log } = echo();
+    const start: typeof harness.start = async (options) => ({
+      ...(await harness.start(options)),
+      close: () => new Promise(() => {}),
+    });
+    const { engine } = engineWith([{ ...harness, start }], { idleSessionMs: 1 });
+    const { id } = await engine.createConversation("me");
+    await engine.send(id, { ...claude, text: "one" });
+    await engine.idle(id);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await engine.send(id, { ...claude, text: "two" });
+    const asked = Date.now();
+    await engine.interrupt(id);
+    await engine.idle(id);
+    expect(Date.now() - asked).toBeLessThan(1_000);
+    expect(log.starts).toHaveLength(1);
+  });
+
   it("is not told, nor is the log read for, what it already knows", async () => {
     const { harness } = echo();
     const store = memoryStore();

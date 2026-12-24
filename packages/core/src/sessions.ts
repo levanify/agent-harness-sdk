@@ -61,8 +61,8 @@ export class Sessions {
       clearTimeout(running.idle);
       return { session: running.session, resumed: true };
     }
-    await this.close(conversation.id);
-    await this.#makeRoom();
+    const ready = this.close(conversation.id).then(() => this.#makeRoom());
+    await Promise.race([ready, rejectsOn(stopped)]);
 
     const folders = await this.#options.folders.open(conversation.id, harness.id);
     const grant = await this.#options.gateway.grant(wanted.credential, servers);
