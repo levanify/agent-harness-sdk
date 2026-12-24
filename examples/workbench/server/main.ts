@@ -6,12 +6,12 @@ import http from "node:http";
 import { join } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { createHarnessClient } from "@levanify/harness-client";
+import { Message } from "@levanify/harness-core";
 import { createHarnessServer } from "@levanify/harness-server";
 import react from "@vitejs/plugin-react";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { createServer as createVite } from "vite";
-import { z } from "zod";
 import { listBrain, openInBrain, startBrain } from "./brain.ts";
 import { listFacts, memoryOf, startMemory } from "./memory.ts";
 import { officeToken, startOffice } from "./office.ts";
@@ -58,15 +58,14 @@ app.post("/api/harness-token", async () =>
   }),
 );
 
-const Outgoing = z.object({ text: z.string(), context: z.string().optional() }).loose();
 /** Messages pass through here, so that Memory can add what it knows and hear what was said. */
 app.post("/api/conversations/:id/messages", async (c) => {
   const id = c.req.param("id");
-  const message = Outgoing.parse(await c.req.json());
+  const message = Message.parse(await c.req.json());
   const chat = memoryOf(id);
   const context = [await chat.context(message.text), message.context].filter(Boolean).join("\n\n");
   const { turnId } = await client.send(id, {
-    ...(message as unknown as Parameters<typeof client.send>[1]),
+    ...message,
     ...(context && { context }),
   });
   void remember(id, turnId, message.text).catch((error) => console.error("Memory:", error));

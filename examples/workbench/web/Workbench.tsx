@@ -32,7 +32,7 @@ const ideas = [
 const fromUrl = () => location.hash.slice(1) || undefined;
 
 export function Workbench({ client }: { client: HarnessClient }) {
-  const [models, setModels] = useState<Model[]>([]);
+  const [models, setModels] = useState<readonly Model[]>([]);
   const [conversations, setConversations] = useState<ClientConversation[]>([]);
   const [id, setId] = useState(fromUrl);
   const [model, setModel] = useState(() => localStorage.getItem("model") ?? "");

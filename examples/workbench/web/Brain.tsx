@@ -16,7 +16,8 @@ export function Brain(props: { sources: Source[] | undefined; entities: Entity[]
     let gone = false;
     fetch(`/api/brain/${id}`)
       .then((response) => response.json())
-      .then((found) => gone || setOpened(found));
+      .then((found) => gone || setOpened(found))
+      .catch(() => gone || setOpened(undefined));
     return () => {
       gone = true;
     };
