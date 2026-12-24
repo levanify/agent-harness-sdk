@@ -129,7 +129,7 @@ class CodexSession implements HarnessSession {
     };
     const method = options.resume ? "thread/resume" : "thread/start";
     const { thread } = await rpc.call(method, params, Started);
-    await Promise.race([servers.settled, rpc.closed]);
+    await Promise.race([servers.settled(10_000), rpc.closed]);
     return new CodexSession(thread.id, options, child, rpc, servers);
   }
 
@@ -269,33 +269,29 @@ const answersFor = (questions: { id: string }[], answers: Answers) =>
 const isTool = ({ type, value }: Notification): boolean =>
   (type === "item/started" || type === "item/completed") && toolOf(value.item) !== undefined;
 
-/**
- * Codex starts a turn without the tools of servers that are not there yet, and does not say so.
- * `settled` waits until each is there or has failed, but not for ever.
- */
+/** Codex starts a turn without the tools of servers that are not there yet, and does not say so. */
 function connecting(names: readonly string[]) {
   const missing = new Set(names);
   const undecided = new Set(names);
   let done = () => {};
-  const settled = new Promise<void>((resolve) => {
+  const decided = new Promise<void>((resolve) => {
     done = resolve;
   });
-  const late = setTimeout(done, 10_000);
-  const check = () => {
-    if (undecided.size > 0) return;
-    clearTimeout(late);
-    done();
-  };
-  check();
+  if (undecided.size === 0) done();
   return {
-    settled,
     /** Those whose tools the model does not have now. */
     missing: missing as ReadonlySet<string>,
+    /** Resolves when each is there or has failed, or after `ms`. */
+    async settled(ms: number): Promise<void> {
+      const late = setTimeout(done, ms);
+      await decided;
+      clearTimeout(late);
+    },
     heard({ name, status }: { name: string; status: string }): void {
       if (status === "starting") return;
       if (status === "ready") missing.delete(name);
       undecided.delete(name);
-      check();
+      if (undecided.size === 0) done();
     },
   };
 }
