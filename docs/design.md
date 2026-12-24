@@ -92,6 +92,7 @@ Known limits:
 - After a change of `HARNESS_MASTER_KEY`, users enter their keys and connections again.
 - Gemini with a login runs in another program than Gemini with a key: `agy`, over the Agent Client Protocol. Google's `localharness`, which gives finer control, takes only keys. `agy` ignored the rules in its settings that should turn off its shell, so it runs as an agent with a list of allowed tools, and the adapter refuses whatever else it asks for. By default it gives the model one tool that calls all MCP tools, with nothing that describes their arguments. Gemini then left out large ones: 3 of 4 requests for a whole web page came with no files. The adapter therefore asks each server for its tools and marks every one as `eager`, which makes it a tool of its own. The same request then worked 4 times of 4.
 - With `HARNESS_LOGIN`, Claude and Codex keep their sessions in your own `~/.claude` and `~/.codex`. Deleting a conversation here does not remove those.
+- With `HARNESS_LOGIN`, Claude Code tells the model the email address of that login, and has no setting against it. With a key it does not. One more reason why a login is for its owner only.
 - The server does not limit how often a user may call it. Put that in front.
 
 ## Not in this version
