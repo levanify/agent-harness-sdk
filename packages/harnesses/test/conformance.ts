@@ -246,17 +246,23 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
     it("stops at once, however early it is asked", async () => {
       const on = await conversation();
       await world.turn(on, id, "say hello");
-      const calls = world.model.seen.length;
-      const events = await world.turn(on, id, "slow", {
-        event: ({ type }) => {
-          // The user's own message. The harness is only now being told of it.
-          if (type === "item.completed") setTimeout(() => void world.engine.interrupt(on), 5);
-        },
-      });
-      expect(resultIn(events)).toEqual({ status: "interrupted" });
-      // The model needs ten seconds for its whole answer.
-      expect(replyIn(events).split(" ").length).toBeLessThan(25);
-      expect(world.model.seen.length - calls).toBeLessThan(3);
+      // It matters whether the stop comes before the program has begun, so try around that moment.
+      for (const ms of [0, 1, 2, 0, 1, 2, 5, 50]) {
+        const calls = world.model.seen.length;
+        let asked = 0;
+        const events = await world.turn(on, id, "slow", {
+          event: ({ type }) => {
+            // The user's own message. The harness is only now being told of it.
+            if (type !== "item.completed" || asked) return;
+            asked = Date.now();
+            setTimeout(() => void world.engine.interrupt(on), ms);
+          },
+        });
+        // After ten seconds the engine ends a program that did not listen.
+        expect(Date.now() - asked).toBeLessThan(9_000);
+        expect(resultIn(events)).toEqual({ status: "interrupted" });
+        expect(world.model.seen.length - calls).toBeLessThan(3);
+      }
     });
 
     it("stops when asked, and carries on with what it knew", async () => {

@@ -51,6 +51,8 @@ class ClaudeSession implements HarnessSession {
   #turn:
     | { context: TurnContext; reader: ClaudeReader; end(outcome: TurnOutcome): void }
     | undefined;
+  /** Claude forgets a stop that comes before it has taken up the prompt. */
+  #stopping = false;
   #over = false;
   #stderr = "";
 
@@ -104,6 +106,7 @@ class ClaudeSession implements HarnessSession {
 
   run(prompt: Prompt, context: TurnContext): Promise<TurnOutcome> {
     if (this.#over) return Promise.resolve(crashed("Claude"));
+    this.#stopping = false;
     return new Promise((resolve) => {
       this.#turn = { context, reader: new ClaudeReader(context), end: resolve };
       this.#prompts.push(prompt);
@@ -111,6 +114,7 @@ class ClaudeSession implements HarnessSession {
   }
 
   async interrupt(): Promise<void> {
+    this.#stopping = true;
     await this.#query.interrupt();
   }
 
@@ -123,6 +127,8 @@ class ClaudeSession implements HarnessSession {
   async #read(): Promise<void> {
     try {
       for await (const message of this.#query) {
+        const begins = message.type === "system" && message.subtype === "init";
+        if (begins && this.#stopping) void this.interrupt().catch(() => {});
         const outcome = this.#turn?.reader.read(message);
         if (outcome) this.#end(outcome);
       }
