@@ -28,9 +28,15 @@ What a switch loses: the other model's reasoning, the full text of long tool out
 
 ### 2. Adapters translate, the engine decides
 
-An adapter starts a program and turns its messages into `start`, `delta`, `complete`, `ask` and `notice`. Everything else is in the engine, once: order, approvals, stopping, time limits, closing what a harness left open. Three adapters cannot then drift apart in how they behave.
+An adapter starts a program and turns its messages into `start`, `delta`, `complete`, `approve`, `question` and `notice`. Everything else is in the engine, once: order, approvals, stopping, time limits, closing what a harness left open. Three adapters cannot then drift apart in how they behave.
 
-Harnesses are set to ask about every tool call. The engine answers from policy (`approval: "auto"`, a trusted server, something allowed before) or puts it to the user.
+What a program sends is read with schemas, in one file for each (`codex-protocol.ts` and so on). A message we do not use is ignored. One that we use and that has changed shape ends that program with an error that names the field, so an update of a harness cannot quietly lose text.
+
+Harnesses are set to ask before every command, change of a file and tool of a server. Claude Code would run harmless commands such as `pwd` without asking, so its adapter tells it not to. The engine answers from policy (`approval: "auto"`, a trusted server, something allowed before) or puts it to the user.
+
+**What a stop means.** A tool that was running when the user stopped is logged as `interrupted`, whatever the harness says about it. Harnesses say that it did not run, and they cannot know: its server may have done the work. The next model is told so.
+
+**What a missing server means.** A server that cannot be reached costs its tools, not the turn, and the user gets a notice. The programs differ here: Codex would start without waiting for its servers, and Antigravity would fail every turn. The adapters make up for that.
 
 One suite, [conformance.ts](../packages/harnesses/test/conformance.ts), runs against all three real programs. A new harness is done when it passes.
 
@@ -54,6 +60,8 @@ Durable events have a `seq`, which is also the SSE id: `turn.started`, `handoff`
 
 Live events have none and are not stored: `item.started`, `item.delta`. On reconnect, the client gets the log after its last `seq`, then each unfinished item once more with its content so far. `item.completed` always has the whole item, so a client that ignores live events is still correct.
 
+An event that cannot be saved stops the turn, which then ends as failed. Going on would show half a conversation.
+
 `applyEvent` in core folds the events into what a chat shows. It is pure, so it works with any UI library.
 
 ## The sandbox
@@ -72,6 +80,12 @@ interface Sandbox {
 }
 ```
 
+## Storage
+
+`Store` in [ports.ts](../packages/core/src/ports.ts) is all that the engine asks of a database. [store-contract.ts](../packages/core/test/store-contract.ts) says what it must do, and runs against both the memory store and SQLite.
+
+The database has a version. [sqlite.ts](../packages/server/src/sqlite.ts) has a list of steps, each from one version to the next, in one transaction. A server refuses a database from a newer server.
+
 ## Security model
 
 | Who                            | What we rely on                                                                                                                                                        |
@@ -86,6 +100,8 @@ Known limits:
 - **In `workspace` mode, approvals guard against mistakes, not against hostile code.** A command that the user has allowed can find the session's gateway address and call the connected MCP servers without asking again. It cannot get the key, or reach another session. Connect only what the conversation needs, with keys that can do only that.
 - Without a sandbox, harnesses run as the server's own user. They have no shell or file tools then, unless the operator sets `HARNESS_UNSAFE_WORKSPACE_TOOLS`.
 - With `HARNESS_UNSAFE_WORKSPACE_TOOLS` on Linux, Antigravity still wraps each command in a sandbox of its own. Where the system does not allow user namespaces (Ubuntu 24.04, most containers) its commands fail with "operation not permitted". Use our sandbox instead, which does not need them.
+- On a Mac, the labs' programs may look into the keychain of whoever runs the server, and a window then asks for it. The adapters turn that off where a program has a setting for it, which is Codex only. In our Docker sandbox there is no keychain.
+- Reading files in the workspace: Claude Code does not ask, Antigravity does.
 - Disk use in a sandbox is not limited.
 - Workspace conversations stop working when the operator takes the sandbox away. They never fall back to the host.
 - Claude's background commands are off. Claude Code answers by itself when one ends, and that answer would be taken for the next turn's.
