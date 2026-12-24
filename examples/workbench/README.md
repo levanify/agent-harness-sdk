@@ -8,11 +8,21 @@ One app on all five SDKs. You talk on the left, to Claude, GPT or Gemini. On the
 
 You need Docker (for Office's database), Node 22.19 or later, pnpm, and at least one of Claude Code, Codex and `agy`, signed in. Memory and Brain use `claude -p` with Haiku to sort what they are given. Set `AGENT_MEMORY_LLM` and `AGENT_BRAIN_LLM` to use something else.
 
-Put Sites, Memory and Brain next to this repository and build them. Office comes as a package.
+Put Office, Sites, Memory and Brain next to this repository and build them. Office also needs Bun 1.5.0.
 
 ```bash
-for name in sites memory brain; do git clone https://github.com/levanify/agent-$name-sdk.git ../agent-$name-sdk && (cd ../agent-$name-sdk && pnpm install && pnpm build); done
+for name in office sites memory brain; do git clone https://github.com/levanify/agent-$name-sdk.git ../agent-$name-sdk; done
 ```
+
+```bash
+for name in sites memory brain; do (cd ../agent-$name-sdk && pnpm install && pnpm build); done
+```
+
+```bash
+cd ../agent-office-sdk && bun install --frozen-lockfile && bun --bun run --filter @office/app build && bun --no-env-file --no-install packaging/packages.mjs
+```
+
+For newer versions later, run `git pull` in each of the four, build them again, and run `pnpm install` here.
 
 Then, after `pnpm install` in this repository:
 

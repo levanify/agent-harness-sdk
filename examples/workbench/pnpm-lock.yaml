@@ -5,15 +5,15 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@office/core': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
-  '@office/ooxml': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz
-  '@office/draw': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz
-  '@office/sheet': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-sheet-0.1.0.tgz
-  '@office/deck': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-deck-0.1.0.tgz
-  '@office/doc': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-doc-0.1.0.tgz
-  '@office/board': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-board-0.1.0.tgz
-  '@office/table': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-table-0.1.0.tgz
-  '@office/pdf': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-pdf-0.1.0.tgz
+  '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
+  '@office/ooxml': file:../../../agent-office-sdk/packaging/dist/packages/ooxml
+  '@office/draw': file:../../../agent-office-sdk/packaging/dist/packages/draw
+  '@office/sheet': file:../../../agent-office-sdk/packaging/dist/packages/sheet
+  '@office/deck': file:../../../agent-office-sdk/packaging/dist/packages/deck
+  '@office/doc': file:../../../agent-office-sdk/packaging/dist/packages/doc
+  '@office/board': file:../../../agent-office-sdk/packaging/dist/packages/board
+  '@office/table': file:../../../agent-office-sdk/packaging/dist/packages/table
+  '@office/pdf': file:../../../agent-office-sdk/packaging/dist/packages/pdf
 
 importers:
 
@@ -35,11 +35,11 @@ importers:
         specifier: link:../../packages/server
         version: link:../../packages/server
       '@office/react':
-        specifier: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-react-0.1.0.tgz
-        version: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-react-0.1.0.tgz(react@19.3.1)
+        specifier: file:../../../agent-office-sdk/packaging/dist/packages/react
+        version: file:../../../agent-office-sdk/packaging/dist/packages/react(react@19.3.1)
       '@office/server':
-        specifier: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-server-0.1.0.tgz
-        version: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-server-0.1.0.tgz(react@19.3.1)
+        specifier: file:../../../agent-office-sdk/packaging/dist/packages/server
+        version: file:../../../agent-office-sdk/packaging/dist/packages/server(react@19.3.1)
       agent-brain-sdk:
         specifier: link:../../../agent-brain-sdk
         version: link:../../../agent-brain-sdk
@@ -186,9 +186,8 @@ packages:
     resolution: {integrity: sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==}
     engines: {node: '>= 20.19.0'}
 
-  '@office/board@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-board-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-board-0.1.0.tgz}
-    version: 0.1.0
+  '@office/board@file:../../../agent-office-sdk/packaging/dist/packages/board':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/board, type: directory}
     engines: {bun: 1.5.0}
     peerDependencies:
       react: ^19.2.0
@@ -196,14 +195,12 @@ packages:
       react:
         optional: true
 
-  '@office/core@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz}
-    version: 0.1.0
+  '@office/core@file:../../../agent-office-sdk/packaging/dist/packages/core':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/core, type: directory}
     engines: {bun: 1.5.0}
 
-  '@office/deck@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-deck-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-deck-0.1.0.tgz}
-    version: 0.1.0
+  '@office/deck@file:../../../agent-office-sdk/packaging/dist/packages/deck':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/deck, type: directory}
     engines: {bun: 1.5.0}
     peerDependencies:
       react: ^19.2.0
@@ -211,9 +208,8 @@ packages:
       react:
         optional: true
 
-  '@office/doc@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-doc-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-doc-0.1.0.tgz}
-    version: 0.1.0
+  '@office/doc@file:../../../agent-office-sdk/packaging/dist/packages/doc':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/doc, type: directory}
     engines: {bun: 1.5.0}
     peerDependencies:
       react: ^19.2.0
@@ -221,9 +217,8 @@ packages:
       react:
         optional: true
 
-  '@office/draw@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz}
-    version: 0.1.0
+  '@office/draw@file:../../../agent-office-sdk/packaging/dist/packages/draw':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/draw, type: directory}
     engines: {bun: 1.5.0}
     peerDependencies:
       react: ^19.2.0
@@ -231,14 +226,12 @@ packages:
       react:
         optional: true
 
-  '@office/ooxml@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz}
-    version: 0.1.0
+  '@office/ooxml@file:../../../agent-office-sdk/packaging/dist/packages/ooxml':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/ooxml, type: directory}
     engines: {bun: 1.5.0}
 
-  '@office/pdf@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-pdf-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-pdf-0.1.0.tgz}
-    version: 0.1.0
+  '@office/pdf@file:../../../agent-office-sdk/packaging/dist/packages/pdf':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/pdf, type: directory}
     engines: {bun: 1.5.0}
     peerDependencies:
       react: ^19.2.0
@@ -246,22 +239,19 @@ packages:
       react:
         optional: true
 
-  '@office/react@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-react-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-react-0.1.0.tgz}
-    version: 0.1.0
+  '@office/react@file:../../../agent-office-sdk/packaging/dist/packages/react':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/react, type: directory}
     engines: {bun: 1.5.0}
     peerDependencies:
       react: ^19.2.0
 
-  '@office/server@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-server-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-server-0.1.0.tgz}
-    version: 0.1.0
+  '@office/server@file:../../../agent-office-sdk/packaging/dist/packages/server':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/server, type: directory}
     engines: {bun: 1.5.0}
     hasBin: true
 
-  '@office/sheet@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-sheet-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-sheet-0.1.0.tgz}
-    version: 0.1.0
+  '@office/sheet@file:../../../agent-office-sdk/packaging/dist/packages/sheet':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/sheet, type: directory}
     engines: {bun: 1.5.0}
     peerDependencies:
       react: ^19.2.0
@@ -269,9 +259,8 @@ packages:
       react:
         optional: true
 
-  '@office/table@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-table-0.1.0.tgz':
-    resolution: {tarball: https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-table-0.1.0.tgz}
-    version: 0.1.0
+  '@office/table@file:../../../agent-office-sdk/packaging/dist/packages/table':
+    resolution: {directory: ../../../agent-office-sdk/packaging/dist/packages/table, type: directory}
     engines: {bun: 1.5.0}
     peerDependencies:
       react: ^19.2.0
@@ -1271,85 +1260,85 @@ snapshots:
 
   '@noble/hashes@2.5.1': {}
 
-  '@office/board@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-board-0.1.0.tgz(react@19.3.1)':
+  '@office/board@file:../../../agent-office-sdk/packaging/dist/packages/board(react@19.3.1)':
     dependencies:
-      '@office/core': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
-      '@office/draw': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz(react@19.3.1)
-      '@office/ooxml': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz
+      '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
+      '@office/draw': file:../../../agent-office-sdk/packaging/dist/packages/draw(react@19.3.1)
+      '@office/ooxml': file:../../../agent-office-sdk/packaging/dist/packages/ooxml
       zod: 4.6.7
     optionalDependencies:
       react: 19.3.1
 
-  '@office/core@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz':
+  '@office/core@file:../../../agent-office-sdk/packaging/dist/packages/core':
     dependencies:
       zod: 4.6.7
 
-  '@office/deck@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-deck-0.1.0.tgz(react@19.3.1)':
+  '@office/deck@file:../../../agent-office-sdk/packaging/dist/packages/deck(react@19.3.1)':
     dependencies:
-      '@office/core': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
-      '@office/draw': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz(react@19.3.1)
-      '@office/ooxml': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz
-      zod: 4.6.7
-    optionalDependencies:
-      react: 19.3.1
-
-  '@office/doc@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-doc-0.1.0.tgz(react@19.3.1)':
-    dependencies:
-      '@office/core': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
-      '@office/draw': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz(react@19.3.1)
-      '@office/ooxml': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz
+      '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
+      '@office/draw': file:../../../agent-office-sdk/packaging/dist/packages/draw(react@19.3.1)
+      '@office/ooxml': file:../../../agent-office-sdk/packaging/dist/packages/ooxml
       zod: 4.6.7
     optionalDependencies:
       react: 19.3.1
 
-  '@office/draw@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz(react@19.3.1)':
+  '@office/doc@file:../../../agent-office-sdk/packaging/dist/packages/doc(react@19.3.1)':
     dependencies:
-      '@office/core': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
-      '@office/ooxml': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz
+      '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
+      '@office/draw': file:../../../agent-office-sdk/packaging/dist/packages/draw(react@19.3.1)
+      '@office/ooxml': file:../../../agent-office-sdk/packaging/dist/packages/ooxml
+      zod: 4.6.7
+    optionalDependencies:
+      react: 19.3.1
+
+  '@office/draw@file:../../../agent-office-sdk/packaging/dist/packages/draw(react@19.3.1)':
+    dependencies:
+      '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
+      '@office/ooxml': file:../../../agent-office-sdk/packaging/dist/packages/ooxml
       harfbuzzjs: 1.6.4
       linebreak: 2.2.0
       zod: 4.6.7
     optionalDependencies:
       react: 19.3.1
 
-  '@office/ooxml@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz':
+  '@office/ooxml@file:../../../agent-office-sdk/packaging/dist/packages/ooxml':
     dependencies:
       fflate: 0.8.4
 
-  '@office/pdf@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-pdf-0.1.0.tgz(react@19.3.1)':
+  '@office/pdf@file:../../../agent-office-sdk/packaging/dist/packages/pdf(react@19.3.1)':
     dependencies:
-      '@office/core': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
-      '@office/draw': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz(react@19.3.1)
+      '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
+      '@office/draw': file:../../../agent-office-sdk/packaging/dist/packages/draw(react@19.3.1)
       zod: 4.6.7
     optionalDependencies:
       react: 19.3.1
 
-  '@office/react@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-react-0.1.0.tgz(react@19.3.1)':
+  '@office/react@file:../../../agent-office-sdk/packaging/dist/packages/react(react@19.3.1)':
     dependencies:
-      '@office/board': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-board-0.1.0.tgz(react@19.3.1)
-      '@office/core': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
-      '@office/deck': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-deck-0.1.0.tgz(react@19.3.1)
-      '@office/doc': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-doc-0.1.0.tgz(react@19.3.1)
-      '@office/draw': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz(react@19.3.1)
-      '@office/pdf': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-pdf-0.1.0.tgz(react@19.3.1)
-      '@office/sheet': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-sheet-0.1.0.tgz(react@19.3.1)
-      '@office/table': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-table-0.1.0.tgz(react@19.3.1)
+      '@office/board': file:../../../agent-office-sdk/packaging/dist/packages/board(react@19.3.1)
+      '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
+      '@office/deck': file:../../../agent-office-sdk/packaging/dist/packages/deck(react@19.3.1)
+      '@office/doc': file:../../../agent-office-sdk/packaging/dist/packages/doc(react@19.3.1)
+      '@office/draw': file:../../../agent-office-sdk/packaging/dist/packages/draw(react@19.3.1)
+      '@office/pdf': file:../../../agent-office-sdk/packaging/dist/packages/pdf(react@19.3.1)
+      '@office/sheet': file:../../../agent-office-sdk/packaging/dist/packages/sheet(react@19.3.1)
+      '@office/table': file:../../../agent-office-sdk/packaging/dist/packages/table(react@19.3.1)
       react: 19.3.1
       zod: 4.6.7
 
-  '@office/server@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-server-0.1.0.tgz(react@19.3.1)':
+  '@office/server@file:../../../agent-office-sdk/packaging/dist/packages/server(react@19.3.1)':
     dependencies:
       '@modelcontextprotocol/sdk': 1.32.3(zod@4.6.7)
       '@napi-rs/canvas': 1.2.1
-      '@office/board': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-board-0.1.0.tgz(react@19.3.1)
-      '@office/core': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
-      '@office/deck': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-deck-0.1.0.tgz(react@19.3.1)
-      '@office/doc': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-doc-0.1.0.tgz(react@19.3.1)
-      '@office/draw': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz(react@19.3.1)
-      '@office/ooxml': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz
-      '@office/pdf': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-pdf-0.1.0.tgz(react@19.3.1)
-      '@office/sheet': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-sheet-0.1.0.tgz(react@19.3.1)
-      '@office/table': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-table-0.1.0.tgz(react@19.3.1)
+      '@office/board': file:../../../agent-office-sdk/packaging/dist/packages/board(react@19.3.1)
+      '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
+      '@office/deck': file:../../../agent-office-sdk/packaging/dist/packages/deck(react@19.3.1)
+      '@office/doc': file:../../../agent-office-sdk/packaging/dist/packages/doc(react@19.3.1)
+      '@office/draw': file:../../../agent-office-sdk/packaging/dist/packages/draw(react@19.3.1)
+      '@office/ooxml': file:../../../agent-office-sdk/packaging/dist/packages/ooxml
+      '@office/pdf': file:../../../agent-office-sdk/packaging/dist/packages/pdf(react@19.3.1)
+      '@office/sheet': file:../../../agent-office-sdk/packaging/dist/packages/sheet(react@19.3.1)
+      '@office/table': file:../../../agent-office-sdk/packaging/dist/packages/table(react@19.3.1)
       hono: 5.0.3
       jose: 6.3.1
       pdfkit: 0.21.0
@@ -1359,20 +1348,20 @@ snapshots:
       - react
       - supports-color
 
-  '@office/sheet@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-sheet-0.1.0.tgz(react@19.3.1)':
+  '@office/sheet@file:../../../agent-office-sdk/packaging/dist/packages/sheet(react@19.3.1)':
     dependencies:
-      '@office/core': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
-      '@office/draw': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz(react@19.3.1)
-      '@office/ooxml': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz
+      '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
+      '@office/draw': file:../../../agent-office-sdk/packaging/dist/packages/draw(react@19.3.1)
+      '@office/ooxml': file:../../../agent-office-sdk/packaging/dist/packages/ooxml
       zod: 4.6.7
     optionalDependencies:
       react: 19.3.1
 
-  '@office/table@https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-table-0.1.0.tgz(react@19.3.1)':
+  '@office/table@file:../../../agent-office-sdk/packaging/dist/packages/table(react@19.3.1)':
     dependencies:
-      '@office/core': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-core-0.1.0.tgz
-      '@office/draw': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-draw-0.1.0.tgz(react@19.3.1)
-      '@office/ooxml': https://github.com/levanify/agent-office-sdk/releases/download/v0.1.0-beta.1/office-ooxml-0.1.0.tgz
+      '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
+      '@office/draw': file:../../../agent-office-sdk/packaging/dist/packages/draw(react@19.3.1)
+      '@office/ooxml': file:../../../agent-office-sdk/packaging/dist/packages/ooxml
       zod: 4.6.7
     optionalDependencies:
       react: 19.3.1

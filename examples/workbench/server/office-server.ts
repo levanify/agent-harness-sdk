@@ -1,4 +1,4 @@
-/** Agent Office, from its published package. Runs in Bun, as a process of its own. */
+/** Agent Office, from its built package. Runs in Bun, as a process of its own. */
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { startServer } from "@office/server";
