@@ -69,8 +69,7 @@ class CodexSession implements HarnessSession {
   #turnId: string | undefined;
   /** Wanted before Codex had begun the turn. Until then it refuses to stop one. */
   #stopping = false;
-  /** Servers it could not reach. It does not try again until it is started again. */
-  readonly #missing: readonly string[];
+  readonly #servers: Servers;
 
   static async start(options: SessionOptions, isolated: boolean): Promise<CodexSession> {
     const login = options.access.type === "login";
@@ -93,7 +92,7 @@ class CodexSession implements HarnessSession {
     try {
       return await Promise.race([
         failed,
-        CodexSession.#open(options, isolated, child, rpc, servers.settled),
+        CodexSession.#open(options, isolated, child, rpc, servers),
       ]);
     } catch (error) {
       await endGroup(child);
@@ -108,7 +107,7 @@ class CodexSession implements HarnessSession {
     isolated: boolean,
     child: ReturnType<typeof spawnGroup>,
     rpc: RpcPeer,
-    settled: Promise<readonly string[]>,
+    servers: Servers,
   ): Promise<CodexSession> {
     await rpc.call("initialize", {
       clientInfo: { ...client, title: "Agent Harness SDK" },
@@ -130,8 +129,8 @@ class CodexSession implements HarnessSession {
     };
     const method = options.resume ? "thread/resume" : "thread/start";
     const { thread } = await rpc.call(method, params, Started);
-    const missing = await Promise.race([settled, rpc.closed.then(() => [])]);
-    return new CodexSession(thread.id, options, child, rpc, missing);
+    await Promise.race([servers.settled, rpc.closed]);
+    return new CodexSession(thread.id, options, child, rpc, servers);
   }
 
   private constructor(
@@ -139,20 +138,20 @@ class CodexSession implements HarnessSession {
     options: SessionOptions,
     child: ReturnType<typeof spawnGroup>,
     rpc: RpcPeer,
-    missing: readonly string[],
+    servers: Servers,
   ) {
     this.id = id;
     this.#options = options;
     this.#child = child;
     this.#rpc = rpc;
-    this.#missing = missing;
+    this.#servers = servers;
     rpc.onNotification = (method, params) => this.#hear(method, params);
     rpc.onRequest = (method, params) => this.#asked(method, params);
     void rpc.closed.then(() => this.#end(crashed("Codex")));
   }
 
   async run({ text, images }: Prompt, context: TurnContext): Promise<TurnOutcome> {
-    for (const name of this.#missing) context.notice(noServer(name));
+    for (const name of this.#servers.missing) context.notice(noServer(name));
     this.#stopping = false;
     const outcome = new Promise<TurnOutcome>((resolve) => {
       this.#turn = { context, reader: new CodexReader(context), end: resolve };
@@ -188,6 +187,8 @@ class CodexSession implements HarnessSession {
   #hear(method: string, params: unknown): void {
     const message = notification(method, params);
     if (!message) return;
+    // One that was slow may be there for the next turn.
+    if (message.type === "mcpServer/startupStatus/updated") this.#servers.heard(message.value);
     // The turns of a sub-agent end too, and it is not the one who answers. What it does is shown.
     if ("threadId" in message.value && message.value.threadId !== this.id && !isTool(message))
       return;
@@ -270,30 +271,35 @@ const isTool = ({ type, value }: Notification): boolean =>
 
 /**
  * Codex starts a turn without the tools of servers that are not there yet, and does not say so.
- * `settled` has the names of those that cannot be used, once that is known of each.
+ * `settled` waits until each is there or has failed, but not for ever.
  */
 function connecting(names: readonly string[]) {
-  const waiting = new Set(names);
-  const missing: string[] = [];
+  const missing = new Set(names);
+  const undecided = new Set(names);
   let done = () => {};
-  const all = new Promise<void>((resolve) => {
+  const settled = new Promise<void>((resolve) => {
     done = resolve;
   });
-  if (waiting.size === 0) done();
   const late = setTimeout(done, 10_000);
+  const check = () => {
+    if (undecided.size > 0) return;
+    clearTimeout(late);
+    done();
+  };
+  check();
   return {
+    settled,
+    /** Those whose tools the model does not have now. */
+    missing: missing as ReadonlySet<string>,
     heard({ name, status }: { name: string; status: string }): void {
       if (status === "starting") return;
-      if (status === "failed") missing.push(name);
-      waiting.delete(name);
-      if (waiting.size === 0) done();
+      if (status === "ready") missing.delete(name);
+      undecided.delete(name);
+      check();
     },
-    settled: all.then(() => {
-      clearTimeout(late);
-      return [...missing, ...waiting];
-    }),
   };
 }
+type Servers = ReturnType<typeof connecting>;
 
 function threadConfig({ access, mcpServers }: SessionOptions): Record<string, unknown> {
   const config: Record<string, unknown> = {};

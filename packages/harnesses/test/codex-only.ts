@@ -1,6 +1,6 @@
 import type { Harness } from "@levanify/harness-core";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { replyIn, resultIn, setup } from "./setup.ts";
+import { ofType, replyIn, resultIn, setup } from "./setup.ts";
 
 /** What only Codex can do, and could do wrong. */
 export function codexOnly(harness: Harness) {
@@ -27,5 +27,20 @@ export function codexOnly(harness: Harness) {
     const calls = world.model.seen.length;
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     expect(world.model.seen).toHaveLength(calls);
+  });
+
+  it("reports a very slow server as missing only until it is there", async () => {
+    world.mcp.slowDown(8_000);
+    const on = await world.conversation({ mcpServers: [{ ...world.probe, trusted: true }] });
+    const first = await world.turn(on, "codex", "say hello");
+    world.mcp.slowDown(0);
+    expect(ofType(first, "notice").map(({ message }) => message)).toEqual([
+      expect.stringContaining('"probe"'),
+    ]);
+    // Until the answers that were still on their way have come.
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    const second = await world.turn(on, "codex", 'mcp add {"a":2,"b":3}');
+    expect(ofType(second, "notice")).toEqual([]);
+    expect(replyIn(second)).toContain("sum=5");
   });
 }
