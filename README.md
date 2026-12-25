@@ -108,13 +108,13 @@ It prints its address, http://localhost:8788, and an owner key. Sign in with the
 
 In Agent Access open **Projects**, and fill in **Connect a project**:
 
-| Field | On your own computer | On a server |
-| --- | --- | --- |
-| Name | Agent Harness | Agent Harness |
-| Address | `http://localhost:4710` | `https://harness.example.com` |
-| Sign-in address | `http://localhost:4710/access/callback` | `https://harness.example.com/access/callback` |
-| MCP address | `http://localhost:4710/v1` | `https://harness.example.com/v1` |
-| Agents may be allowed to | `read`, `write` | the same |
+| Field                    | On your own computer                    | On a server                                   |
+| ------------------------ | --------------------------------------- | --------------------------------------------- |
+| Name                     | Agent Harness                           | Agent Harness                                 |
+| Address                  | `http://localhost:4710`                 | `https://harness.example.com`                 |
+| Sign-in address          | `http://localhost:4710/access/callback` | `https://harness.example.com/access/callback` |
+| MCP address              | `http://localhost:4710/v1`              | `https://harness.example.com/v1`              |
+| Agents may be allowed to | `read`, `write`                         | the same                                      |
 
 `localhost:4710` is the example chat, which passes these addresses on to the server. The last address ends in `/v1`, because Harness gives agents an HTTP API and no MCP server.
 
