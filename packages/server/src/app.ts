@@ -1,3 +1,4 @@
+import { AccessError, type People } from "@agent-access/client";
 import {
   type Answer,
   type ApiError,
@@ -11,8 +12,10 @@ import {
   type Image,
   ImageType,
   isLogEvent,
+  type Me,
   type Message,
   type NewConnection,
+  type NewConversation,
   type Offer,
   type PageEnd,
   type SavedConnection,
@@ -20,21 +23,23 @@ import {
   type Sent,
   type Settings,
   ToolAccess,
-  type UserToken,
 } from "@levanify/harness-core";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import type { Caller, keyAuth } from "./auth.ts";
+import { asHarnessError, mayOpen, needPerson, ownerFor, type Who, whoAsks } from "./people.ts";
+import { productsOf } from "./products.ts";
 import type { Vault } from "./vault.ts";
 
 export type AppOptions = {
   engine: Engine;
   vault: Vault;
-  auth: ReturnType<typeof keyAuth>;
-  /** Browser origins that may call this server. */
+  people: People;
+  /** Where people reach this server. */
+  origin: string;
+  /** Other origins whose pages may call it, with a token. */
   origins?: readonly string[];
   /** Rejects an address the gateway would not call, before it is saved. */
   checkUrl(url: string): void;
@@ -116,20 +121,25 @@ const ConnectionBody = z.strictObject({
     .exactOptional(),
   trusted: z.boolean().exactOptional(),
 } satisfies Fields<NewConnection>);
-const TokenBody = z.strictObject({
-  user: text(200),
-  seconds: z.int().min(60).max(86_400).default(3_600),
-});
+const NewBody = SettingsBody.extend({
+  organization: text(200).nullable().exactOptional(),
+} satisfies Pick<Fields<NewConversation>, "organization">);
+const ProductsQuery = z.strictObject({ return: z.url().exactOptional() });
 /** The last conversation of the page before. */
 const PageQuery = z.union([
   z.strictObject({ updatedAt: z.string(), id: z.string() } satisfies Fields<PageEnd>),
   z.strictObject({}).transform(() => undefined),
 ]);
 
-export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOptions) {
-  const app = new Hono<{ Variables: { caller: Caller; conversation: Conversation } }>();
+/** Between two looks at whether somebody who follows a conversation still may. */
+const RECHECK_MS = 10_000;
 
-  app.onError((error, c) => {
+export function createApp(options: AppOptions) {
+  const { engine, vault, people, origin, origins = [], checkUrl } = options;
+  const app = new Hono<{ Variables: { who: Who; conversation: Conversation } }>();
+
+  app.onError((thrown, c) => {
+    const error = thrown instanceof AccessError ? asHarnessError(thrown) : thrown;
     if (error instanceof HarnessError) {
       return c.json(failure(error.code, error.message), error.status);
     }
@@ -139,6 +149,8 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
   app.notFound((c) => c.json(failure("not_found", "There is nothing here."), 404));
 
   app.get("/health", (c) => c.json({ ok: true }));
+  // Signing in and out, and what tells agents how to.
+  app.use(async (c, next) => (await people.handle(c.req.raw)) ?? next());
   if (origins.length > 0) {
     app.use(
       "/v1/*",
@@ -163,27 +175,36 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
     c.req.path.endsWith("/messages") ? withImages(c, next) : small(c, next),
   );
   app.use("/v1/*", async (c, next) => {
-    c.set("caller", await auth(c.req.raw));
+    c.set("who", await whoAsks(people, origin, c.req.raw));
     c.header("cache-control", "no-store");
+    await next();
+  });
+  app.use("/v1/:own{keys|connections|products}/*", async (c, next) => {
+    needPerson(c.get("who"));
     await next();
   });
   // Also matches the bare "/v1/conversations/:id".
   app.use("/v1/conversations/:id/*", async (c, next) => {
     const conversation = await engine.getConversation(c.req.param("id"));
     // Someone else's conversation looks like one that does not exist.
-    if (conversation.owner !== c.get("caller").owner) {
+    if (!mayOpen(c.get("who"), conversation)) {
       throw new HarnessError("not_found", "There is no such conversation.");
     }
     c.set("conversation", conversation);
     await next();
   });
 
-  app.post("/v1/tokens", async (c) => {
-    if (c.get("caller").role !== "server")
-      throw new HarnessError("forbidden", "Only the server key can do this.");
-    const { user, seconds } = await read(c.req.raw, TokenBody);
-    const token = await auth.issue(user, seconds);
-    return c.json({ token, user, expiresIn: seconds } satisfies UserToken);
+  app.get("/v1/me", (c) => {
+    const { person, organizations } = c.get("who");
+    return c.json({
+      person: { id: person.id, name: person.name },
+      organizations: organizations.map(({ id, name }) => ({ id, name })),
+      alone: people.kind === "me",
+    } satisfies Me);
+  });
+  app.get("/v1/products", async (c) => {
+    const { return: returnTo = origin } = parse(ProductsQuery, c.req.query());
+    return c.json({ products: await productsOf(people, c.get("who").person.id, returnTo) });
   });
 
   app.get("/v1/models", async (c) =>
@@ -192,7 +213,7 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
 
   app.get("/v1/keys", (c) =>
     c.json({
-      keys: vault.keys(c.get("caller").owner).map(
+      keys: vault.keys(c.get("who").person.id).map(
         (key): SavedKey => ({
           type: key.type,
           hint: key.apiKey.slice(-4),
@@ -205,17 +226,17 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
   app.put("/v1/keys", async (c) => {
     const key = await read(c.req.raw, KeyBody);
     if ("baseUrl" in key && key.baseUrl) checkUrl(key.baseUrl);
-    vault.putKey(c.get("caller").owner, key);
+    vault.putKey(c.get("who").person.id, key);
     return c.body(null, 204);
   });
   app.delete("/v1/keys/:type", (c) => {
-    vault.removeKey(c.get("caller").owner, parse(KeyType, c.req.param("type")));
+    vault.removeKey(c.get("who").person.id, parse(KeyType, c.req.param("type")));
     return c.body(null, 204);
   });
 
   app.get("/v1/connections", (c) =>
     c.json({
-      connections: vault.connections(c.get("caller").owner).map(
+      connections: vault.connections(c.get("who").person.id).map(
         ({ name, url, headers, trusted }): SavedConnection => ({
           name,
           url,
@@ -228,25 +249,26 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
   app.put("/v1/connections/:name", async (c) => {
     const connection = await read(c.req.raw, ConnectionBody);
     checkUrl(connection.url);
-    vault.putConnection(c.get("caller").owner, {
+    vault.putConnection(c.get("who").person.id, {
       name: parse(name, c.req.param("name")),
       ...connection,
     });
     return c.body(null, 204);
   });
   app.delete("/v1/connections/:name", (c) => {
-    vault.removeConnection(c.get("caller").owner, parse(name, c.req.param("name")));
+    vault.removeConnection(c.get("who").person.id, parse(name, c.req.param("name")));
     return c.body(null, 204);
   });
 
   app.get("/v1/conversations", async (c) => {
     const after = parse(PageQuery, c.req.query());
-    const page = await engine.listConversations(c.get("caller").owner, after);
+    const page = await engine.listConversations(c.get("who").principals, after);
     return c.json({ conversations: page.map(shown) });
   });
   app.post("/v1/conversations", async (c) => {
-    const settings = await read(c.req.raw, SettingsBody);
-    return c.json(shown(await engine.createConversation(c.get("caller").owner, settings)), 201);
+    const { organization, ...settings } = await read(c.req.raw, NewBody);
+    const owner = ownerFor(c.get("who"), organization);
+    return c.json(shown(await engine.createConversation(owner, settings)), 201);
   });
   app.get("/v1/conversations/:id", (c) => c.json(shown(c.get("conversation"))));
   app.patch("/v1/conversations/:id", async (c) => {
@@ -254,6 +276,7 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
     return c.json(shown(await engine.updateConversation(c.get("conversation").id, settings)));
   });
   app.delete("/v1/conversations/:id", async (c) => {
+    needPerson(c.get("who"));
     await engine.deleteConversation(c.get("conversation").id);
     return c.body(null, 204);
   });
@@ -298,6 +321,12 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
       stream.onAbort(() => gone.abort());
       // Proxies close connections that say nothing.
       const beat = setInterval(() => void stream.write(": \n\n"), 15_000);
+      // It was allowed when it began. Whoever may not see it any more is cut off, and told when they
+      // connect again.
+      const check = setInterval(async () => {
+        const who = await whoAsks(people, origin, c.req.raw).catch(() => undefined);
+        if (!who || !mayOpen(who, c.get("conversation"))) gone.abort();
+      }, RECHECK_MS);
       try {
         for await (const event of engine.events(c.get("conversation").id, after, gone.signal)) {
           await stream.writeSSE({
@@ -307,6 +336,7 @@ export function createApp({ engine, vault, auth, origins = [], checkUrl }: AppOp
         }
       } finally {
         clearInterval(beat);
+        clearInterval(check);
       }
     });
   });
@@ -318,7 +348,7 @@ const failure = (code: ApiError["error"]["code"], message: string): ApiError => 
   error: { code, message },
 });
 
-function shown({ owner: _, ...conversation }: Conversation): ClientConversation {
+function shown({ owner: _, person: __, ...conversation }: Conversation): ClientConversation {
   return conversation;
 }
 

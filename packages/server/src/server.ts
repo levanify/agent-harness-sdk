@@ -1,4 +1,5 @@
 import { join, resolve } from "node:path";
+import type { People } from "@agent-access/client";
 import { serve } from "@hono/node-server";
 import {
   localFolders,
@@ -9,6 +10,7 @@ import {
 } from "@levanify/harness-adapters";
 import {
   type ApiKey,
+  type Costly,
   type Credential,
   Engine,
   type Harness,
@@ -17,16 +19,20 @@ import {
   type Model,
 } from "@levanify/harness-core";
 import { createApp } from "./app.ts";
-import { keyAuth } from "./auth.ts";
+import { charge, type Prices } from "./credits.ts";
+import { connectedProducts } from "./products.ts";
 import { openDatabase, sqliteStore } from "./sqlite.ts";
 import { createVault } from "./vault.ts";
 
 export type ServerOptions = {
-  /** What the app's backend sends as its bearer token. */
-  serverKey: string;
+  /** Who comes in: `readPeople` of `@agent-access/client`, with `projectOf(origin)`. */
+  people: People;
+  /** Where people reach this server, or the app in front of it, such as https://chat.example.com. */
+  origin: string;
   /** Encrypts stored keys. Losing it means everyone enters their keys again. */
   masterKey: string;
   dataDir: string;
+  /** Other websites whose pages may call this server, with a token. */
   origins?: readonly string[];
   /** `host:port` of MCP servers and model endpoints on a private network. */
   trustedHosts?: readonly string[];
@@ -40,14 +46,16 @@ export type ServerOptions = {
   login?: boolean;
   /** Used for anyone who has not stored a key of their own. */
   sharedKeys?: readonly ApiKey[];
+  /** What the shared keys cost, where Agent Access runs credits. Without it they are free. */
+  prices?: Prices;
   models?: readonly Model[];
   limits?: Partial<Limits>;
 };
 
 export async function createHarnessServer(options: ServerOptions) {
-  for (const name of ["serverKey", "masterKey"] as const) {
-    if (options[name].length < 32) throw new Error(`${name} needs at least 32 characters.`);
-  }
+  if (options.masterKey.length < 32) throw new Error("masterKey needs at least 32 characters.");
+  const { people, prices } = options;
+  const { credits } = people;
   const { sandbox, login = false, sharedKeys = [] } = options;
   if (sandbox && login) throw new Error("A sandbox cannot use this machine's login.");
 
@@ -61,14 +69,16 @@ export async function createHarnessServer(options: ServerOptions) {
   const harnesses =
     options.harnesses ??
     (sandbox ? HarnessId.options.map((id) => sandboxed(id, sandbox)) : localHarnesses());
+  // A little longer than any turn, so that nobody else can spend what it still needs.
+  const minutes = Math.ceil((options.limits?.turnMs ?? 60 * 60_000) / 60_000) + 5;
   const engine = new Engine({
     harnesses,
     store: sqliteStore(db),
     gateway,
     folders: localFolders(join(dataDir, "conversations")),
-    async credential(id, { owner }): Promise<Credential | undefined> {
+    async credential(id, { person }): Promise<Credential | undefined> {
       const accepts = harnesses.find((harness) => harness.id === id)?.accepts ?? [];
-      for (const keys of [vault.keys(owner), sharedKeys]) {
+      for (const keys of [vault.keys(person), sharedKeys]) {
         for (const type of accepts) {
           const key = keys.find((candidate) => candidate.type === type);
           if (key) return key;
@@ -76,7 +86,21 @@ export async function createHarnessServer(options: ServerOptions) {
       }
       return login && accepts.includes("login") ? { type: "login" } : undefined;
     },
-    mcpServers: async ({ owner }) => vault.connections(owner),
+    async mcpServers(conversation) {
+      const own = vault.connections(conversation.person);
+      const products = await connectedProducts(people, conversation);
+      // Whoever gave a connection the name of a product means the connection.
+      return [...own, ...products.filter(({ name }) => own.every((one) => one.name !== name))];
+    },
+    ...(credits &&
+      prices && {
+        async charge(turn: Costly) {
+          // What a user's own key costs is between them and its provider.
+          const { credential } = turn;
+          if (credential.type === "login" || !sharedKeys.includes(credential)) return undefined;
+          return charge(turn, { credits, prices, minutes });
+        },
+      }),
     tools: sandbox || options.unsafeWorkspaceTools ? ["mcp", "workspace"] : ["mcp"],
     ...(options.models && { models: options.models }),
     ...(options.limits && { limits: options.limits }),
@@ -86,7 +110,8 @@ export async function createHarnessServer(options: ServerOptions) {
   const app = createApp({
     engine,
     vault,
-    auth: keyAuth(options.serverKey),
+    people,
+    origin: new URL(options.origin).origin,
     origins: options.origins ?? [],
     checkUrl: gateway.check,
   });

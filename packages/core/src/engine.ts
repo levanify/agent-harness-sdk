@@ -10,9 +10,11 @@ import type {
   McpServer,
   Message,
   Model,
+  Owner,
   ToolAccess,
   TurnOutcome,
   TurnResult,
+  Usage,
 } from "./contracts.ts";
 import { HarnessError } from "./errors.ts";
 import { Feed } from "./feed.ts";
@@ -20,12 +22,14 @@ import { buildHandoff, promptText } from "./handoff.ts";
 import { defaultModels, effortFor, modelFor } from "./models.ts";
 import type {
   Binding,
+  Costly,
   Folders,
   Gateway,
   Harness,
   HarnessSession,
   PageEnd,
   Prompt,
+  Settle,
   Store,
 } from "./ports.ts";
 import { Sessions } from "./sessions.ts";
@@ -40,6 +44,11 @@ export type EngineOptions = {
   credential(harness: HarnessId, conversation: Conversation): Promise<Credential | undefined>;
   /** The MCP servers this conversation's owner has connected, with their secrets. */
   mcpServers?(conversation: Conversation): Promise<readonly McpServer[]>;
+  /**
+   * Holds what a turn may cost before it starts, or throws to refuse it. Undefined for one that costs
+   * nothing. A turn that a crash cuts off is never settled, so what is held has to end by itself.
+   */
+  charge?(turn: Costly): Promise<Settle | undefined>;
   models?: readonly Model[];
   /** What conversations may use. `workspace` is for harnesses in a sandbox. Default: `mcp`. */
   tools?: readonly ToolAccess[];
@@ -69,6 +78,8 @@ const defaults: Limits = {
   handoffChars: 200_000,
 };
 
+const nothing: Usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+
 /** Conversations in one page of a list. */
 const PAGE = 200;
 
@@ -87,6 +98,7 @@ type Plan = {
   message: Message;
   model: string;
   effort: Effort | undefined;
+  settle: Settle | undefined;
 };
 
 export class Engine {
@@ -99,6 +111,7 @@ export class Engine {
   readonly #work = new Map<string, Work>();
   readonly #sessions: Sessions;
   readonly #feed = new Feed();
+  readonly #settling = new Set<Promise<void>>();
   #closing = false;
 
   constructor(options: EngineOptions) {
@@ -142,14 +155,14 @@ export class Engine {
   }
 
   async createConversation(
-    owner: string,
+    owner: Owner,
     settings: Partial<ConversationSettings> = {},
   ): Promise<Conversation> {
     this.#checkTools(settings.tools);
     const now = new Date().toISOString();
     const conversation: Conversation = {
       id: crypto.randomUUID(),
-      owner,
+      ...owner,
       title: settings.title ?? "",
       createdAt: now,
       updatedAt: now,
@@ -170,8 +183,8 @@ export class Engine {
   }
 
   /** The ones used last come first. For more, pass the last one of the page before. */
-  listConversations(owner: string, after?: PageEnd): Promise<Conversation[]> {
-    return this.#options.store.listConversations(owner, PAGE, after);
+  listConversations(owners: readonly string[], after?: PageEnd): Promise<Conversation[]> {
+    return this.#options.store.listConversations(owners, PAGE, after);
   }
 
   /** Takes effect with the next turn. */
@@ -239,19 +252,24 @@ export class Engine {
       );
     }
     const connected = (await this.#options.mcpServers?.(conversation)) ?? [];
+    const effort = effortFor(model, message.effort);
+    const turnId = crypto.randomUUID();
+    const settle = await this.#options.charge?.({ turnId, conversation, model, credential });
     // Last, since the server may have begun to close while we waited for the above.
-    if (this.#closing)
+    if (this.#closing) {
+      await settle?.(nothing);
       throw new HarnessError("upstream", "The server is shutting down. Try again shortly.");
+    }
     const { connections } = conversation;
     const turn = new Turn(
+      turnId,
       conversation,
       connected.filter(({ name }) => connections?.includes(name) ?? true),
       this.#options.store,
       (event) => this.#feed.publish(event),
       this.#limits,
     );
-    const effort = effortFor(model, message.effort);
-    return { turn, harness, credential, message, model: model.id, effort };
+    return { turn, harness, credential, message, model: model.id, effort, settle };
   }
 
   async answer(conversationId: string, requestId: string, answer: Answer): Promise<void> {
@@ -300,6 +318,14 @@ export class Engine {
       await Promise.all(work.map(({ done }) => done));
     }
     await this.#sessions.closeAll();
+    await Promise.all(this.#settling);
+  }
+
+  #settled(settling: Promise<void>): void {
+    const done = settling
+      .catch((error: unknown) => console.error("The cost of a turn was not settled.", error))
+      .finally(() => this.#settling.delete(done));
+    this.#settling.add(done);
   }
 
   /** Runs `work` unless the conversation is busy. Checked and reserved in one step. */
@@ -321,7 +347,7 @@ export class Engine {
     }
   }
 
-  async #run({ turn, harness, credential, message, model, effort }: Plan): Promise<void> {
+  async #run({ turn, harness, credential, message, model, effort, settle }: Plan): Promise<void> {
     const { store } = this.#options;
     const { conversation, servers } = turn;
     const { text, images = [], context } = message;
@@ -395,6 +421,8 @@ export class Engine {
       }
     } finally {
       this.#sessions.rest(conversation.id);
+      // The next message does not wait for it.
+      if (settle) this.#settled(settle(outcome.usage ?? (turn.began ? null : nothing)));
     }
   }
 

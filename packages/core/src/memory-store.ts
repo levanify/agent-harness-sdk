@@ -29,9 +29,9 @@ export function memoryStore(): Store {
       images.delete(id);
       bindings.delete(id);
     },
-    async listConversations(owner, limit, after) {
+    async listConversations(owners, limit, after) {
       return [...conversations.values()]
-        .filter((conversation) => conversation.owner === owner)
+        .filter((conversation) => owners.includes(conversation.owner))
         .sort(byLastUse)
         .filter((conversation) => !after || byLastUse(conversation, after) > 0)
         .slice(0, limit)

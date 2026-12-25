@@ -45,6 +45,12 @@ export type McpServer = {
   headers?: Record<string, string>;
   /** Run this server's tools without asking. For servers that enforce their own permissions. */
   trusted?: boolean;
+  /**
+   * More headers, asked for before every request, for a key that is good for minutes only. Set by the
+   * operator's code and never by a user, so the address may be on a private network. Throws a
+   * `HarnessError` when the key is not given any more.
+   */
+  pass?: () => Promise<Record<string, string>>;
 };
 
 /**
@@ -67,15 +73,24 @@ export const ConversationSettings = z.object({
 });
 export type ConversationSettings = z.infer<typeof ConversationSettings>;
 
-export type Conversation = ConversationSettings & {
-  id: string;
-  /** Who it belongs to. Opaque to the engine. */
+/** Whose a conversation is. All of it is opaque to the engine. */
+export type Owner = {
+  /** What lets somebody open it: a person, or a person as part of an organization. */
   owner: string;
-  createdAt: string;
-  updatedAt: string;
-  /** Approval scopes the user allowed for the rest of this conversation. */
-  allowed: string[];
+  /** Whose keys and connections it uses. */
+  person: string;
+  /** Whom it works for, and who pays for it. Null for the person's own. */
+  organization: string | null;
 };
+
+export type Conversation = ConversationSettings &
+  Owner & {
+    id: string;
+    createdAt: string;
+    updatedAt: string;
+    /** Approval scopes the user allowed for the rest of this conversation. */
+    allowed: string[];
+  };
 
 /** The kinds that all three labs read. */
 export const ImageType = z.enum(["image/png", "image/jpeg", "image/webp"]);

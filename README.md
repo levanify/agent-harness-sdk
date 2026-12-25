@@ -22,7 +22,7 @@ pnpm install && pnpm install-antigravity
 cp .env.example .env
 ```
 
-Put two secrets in `.env`; the file says how to make them. Then start the server, and the example chat in a second terminal:
+Put a secret in `.env`; the file says how to make it. Then start the server, and the example chat in a second terminal:
 
 ```bash
 pnpm start
@@ -32,24 +32,27 @@ pnpm start
 pnpm chat
 ```
 
-Open [localhost:4710](http://localhost:4710), choose **Keys and connections**, and add an Anthropic, OpenAI, Gemini or Amazon Bedrock key.
+Open [localhost:4710](http://localhost:4710), sign in with the owner key that the server printed, choose **Keys and connections**, and add an Anthropic, OpenAI, Gemini or Amazon Bedrock key.
 
 If you are the only user, `HARNESS_LOGIN=true` in `.env` uses the logins of Claude Code, Codex and Antigravity (`agy`) that this machine already has. It works only while the server listens on this machine alone. The labs do not allow those logins behind a product for others.
 
 ## Put it in your app
 
-Your backend holds the server key and hands each signed-in user a token:
+Your app has users already. Give Harness the page where they sign in (`HOST_APP_URL`) and a secret that both know (`HOST_APP_SECRET`), and your backend says who is there:
 
 ```ts
-const response = await fetch("http://127.0.0.1:4700/v1/tokens", {
-  method: "POST",
-  headers: { authorization: `Bearer ${process.env.HARNESS_SERVER_KEY}` },
-  body: JSON.stringify({ user: session.userId }),
+import { signHostPerson } from "@agent-access/client";
+
+app.get("/api/harness-token", async (c) => {
+  const { id, name } = c.get("user");
+  const organizations = [{ id: "acme", name: "Acme" }]; // or none
+  return c.text(
+    await signHostPerson(secret, "https://harness.example.com", { id, name, organizations }),
+  );
 });
-const { token } = await response.json();
 ```
 
-The browser talks to the server with it:
+The browser talks to the server with it. Name your app's address in `HARNESS_ORIGINS`:
 
 ```tsx
 import { createHarnessClient } from "@levanify/harness-client";
@@ -78,29 +81,32 @@ The stream picks up where it was after a lost connection or a reload. The [examp
 
 To run it inside your own Node server, use `createHarnessServer` from `@levanify/harness-server`, or `Engine` from `@levanify/harness-core` with your own storage. The packages are not on npm yet. `pnpm build` and `pnpm pack` in each package make files you can install.
 
-## Office, Sites, Memory and Brain
+## People, organizations and credits
 
-Connect a server once and all three harnesses use it, with the same tools and the same data:
+With [Agent Access](https://github.com/levanify/agent-access-sdk), people sign in there, once for all its products. Set `AGENT_ACCESS_URL`, `AGENT_ACCESS_ID` and `AGENT_ACCESS_SECRET`, and register `<your address>/v1` as this project's address for agents.
+
+- A conversation belongs to one person, and works for one of their organizations or only for them. Nobody else can open it. When they leave the organization, it closes.
+- Agents and scripts can read and write conversations for whoever connected them. They cannot touch keys or connections, or delete a conversation.
+- `HARNESS_PRICES` charges the organization's credits for the use of your shared keys. A user's own key costs none.
+
+## Whiteboards, tables, sites and the others
+
+Products that use the same Agent Access need no keys. `client.products(location.href)` lists them, each with a `page` where the person allows it for one organization. Conversations for that organization can then work in it, as that person and never with more than was allowed. They ask before each tool, as with any other server.
+
+Any other MCP server is connected once, with a key, and all three harnesses use it with the same tools and the same data:
 
 ```ts
-await client.putConnection("office", {
-  url: "http://localhost:4100/mcp",
-  headers: { Authorization: `Bearer ${officeKey}` },
+await client.putConnection("tickets", {
+  url: "https://tickets.example.com/mcp",
+  headers: { Authorization: `Bearer ${key}` },
 });
 ```
-
-|                                                                  | Address when it runs on this machine | Key                       |
-| ---------------------------------------------------------------- | ------------------------------------ | ------------------------- |
-| [Agent Office SDK](https://github.com/levanify/agent-office-sdk) | `http://localhost:4100/mcp`          | Settings, Agents and apps |
-| [Agent Sites SDK](https://github.com/levanify/agent-sites-sdk)   | `http://localhost:8787/mcp`          | Agents page               |
-| [Agent Memory SDK](https://github.com/levanify/agent-memory-sdk) | `http://127.0.0.1:7490/mcp`          | Its owner key             |
-| [Agent Brain SDK](https://github.com/levanify/agent-brain-sdk)   | `http://127.0.0.1:4747/mcp`          | A member's key            |
 
 The [workbench](examples/workbench) is one app on all of them, with what the models make next to the chat:
 
 ![The workbench: Gemini made slides whose numbers are linked to a spreadsheet that Claude made](docs/images/workbench.jpg)
 
-Servers on a private network must be named in `HARNESS_TRUSTED_HOSTS`, for example `localhost:4100`. Any other remote MCP server works the same way. `trusted: true` runs a server's tools without asking. `connections` on a conversation limits it to some of them.
+Servers on a private network must be named in `HARNESS_TRUSTED_HOSTS`, for example `localhost:4100`. `trusted: true` runs a server's tools without asking. `connections` on a conversation limits it to some of them.
 
 ## Shell and files
 
@@ -137,6 +143,7 @@ Another sandbox (E2B, Modal, AgentCore and so on) fits if it can run the image a
 | The same cases inside Docker                                         | Yes, plus tests of the isolation and of switching between all three. The last full run of these cases was here                                                                                                                                                                                                                            |
 | Real Office, Sites, Memory and Brain servers                         | Each harness wrote something in each, and all three found it. With real models: Claude and Gemini worked on the same files, site, memory and notes in the workbench. Not repeated since the adapters were last changed                                                                                                                    |
 | **Real models**                                                      | **Claude and Gemini**, with logins: conversations, images, and switching between the two. Codex reached OpenAI but its plan had no quota left. Gemini with an API key uses another Google program, which has only met the scripted model. The adapter for the Gemini login (`agy`) was rewritten after its last real run, so try it first |
+| Agent Access                                                         | A real one, in a browser: signing in, allowing Whiteboard for an organization, and the real Claude program with a scripted model drawing on a board. Credits and removals have met only a stand-in                                                                                                                                        |
 | Amazon Bedrock                                                       | The requests look right against a stand-in. No call to AWS was made. Claude models only                                                                                                                                                                                                                                                   |
 | Load, several servers                                                | No. One server with SQLite                                                                                                                                                                                                                                                                                                                |
 | Windows                                                              | No. macOS on Apple silicon, and Linux in Docker                                                                                                                                                                                                                                                                                           |

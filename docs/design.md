@@ -64,6 +64,19 @@ An event that cannot be saved stops the turn, which then ends as failed. Going o
 
 `applyEvent` in core folds the events into what a chat shows. It is pure, so it works with any UI library.
 
+## Who comes in
+
+The server knows nobody by itself. It asks `People` of `@agent-access/client`, which is Agent Access, your own app, or one owner with a key. What they may do here is our rule, in [people.ts](../packages/server/src/people.ts):
+
+- A conversation's owner is `member:<organization>:<person>`, or `person:<person>` when it is only theirs. Whoever has that among their principals may open it. So it closes when the person leaves, and opens again if they come back. An agent for one organization sees nothing of another.
+- Keys and connections belong to the person, in all their organizations.
+- An open stream is checked again every ten seconds.
+- A cookie changes something only when the request says that it comes from our own address.
+
+**Other products.** The gateway asks Agent Access for a pass before each request to a product, and adds it on the way out. A pass is good for ten minutes, and for one product. So a conversation can go on for days, no harness ever holds a pass, and taking back the permission works within minutes. The address of a product comes from Agent Access, so it may be on a private network.
+
+**Credits.** An amount is held before a turn with a shared key, and settled with what the harness counted. When a turn ran but its use never became known, all that was held is taken. A turn that failed before the model ran costs nothing. A turn can cost more than was held: the next one is then refused if nothing is left.
+
 ## The sandbox
 
 The harness runs inside, and the engine, the log and the keys stay outside. A small [worker](../packages/harnesses/src/sandbox/worker.ts) in the container runs the same adapter and speaks JSON lines over stdin and stdout.
@@ -84,13 +97,13 @@ interface Sandbox {
 
 `Store` in [ports.ts](../packages/core/src/ports.ts) is all that the engine asks of a database. [store-contract.ts](../packages/core/test/store-contract.ts) says what it must do, and runs against both the memory store and SQLite.
 
-The database has a version. [sqlite.ts](../packages/server/src/sqlite.ts) has a list of steps, each from one version to the next, in one transaction. A server refuses a database from a newer server.
+The database has a version. [sqlite.ts](../packages/server/src/sqlite.ts) has a list of steps, each from one version to the next, in one transaction. A server refuses a database from a newer server, and one from before Agent Access, whose users nobody can match.
 
 ## Security model
 
 | Who                            | What we rely on                                                                                                                                                        |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| One user against another       | Every request is checked against the conversation's owner. Someone else's looks like it does not exist                                                                 |
+| One user against another       | Agent Access, or your app, says who they are. Every request is checked against the conversation's owner. Someone else's looks like it does not exist                   |
 | A stolen database              | Keys and MCP headers are encrypted with AES-256-GCM under `HARNESS_MASTER_KEY`. **Conversations are not encrypted**                                                    |
 | A prompt injection             | Approvals, no shell by default, no key within reach                                                                                                                    |
 | A hostile command in a sandbox | No network, no privileges, its own folder only. The container shares the kernel. For strangers' code use gVisor (`HARNESS_SANDBOX_RUNTIME=runsc`) or a virtual machine |
@@ -116,6 +129,7 @@ Known limits:
 - Codex on Amazon Bedrock, Claude on Vertex or Foundry, Gemini on Vertex.
 - Files other than images. PNG, JPEG and WebP work; GIF does not, because Gemini does not read it.
 - Images that a tool returns reach the model, but clients see only its text.
-- OAuth sign-in to MCP servers. They need a key or token.
+- Sharing a conversation. `send` would have to say who speaks, and whose keys and products are used.
+- OAuth sign-in to MCP servers outside Agent Access. They need a key or token.
 - More than one server. Running turns and the stream are in one process. The `Store` interface allows another database, but turns would also need to find their server.
-- A finished hosted service: billing, sign-up and limits for each user.
+- A finished hosted service: limits for each user. Agent Access has sign-up and billing.

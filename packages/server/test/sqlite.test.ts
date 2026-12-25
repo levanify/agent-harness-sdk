@@ -23,7 +23,16 @@ storeContract("SQLite", () => {
 });
 
 const conversation: Conversation = {
-  ...{ id: "a", owner: "me", title: "", instructions: "", allowed: [], connections: null },
+  ...{
+    id: "a",
+    owner: "me",
+    person: "me",
+    organization: null,
+    title: "",
+    instructions: "",
+    allowed: [],
+    connections: null,
+  },
   ...{ tools: "mcp", approval: "ask", createdAt: "2026-01-01", updatedAt: "2026-01-01" },
 };
 
@@ -45,16 +54,19 @@ it("waits while another process writes", async () => {
   db.close();
 });
 
-it("opens a database from before there were versions, with all that is in it", async () => {
-  const old = openDatabase(path);
-  await sqliteStore(old).createConversation(conversation);
-  old.exec("PRAGMA user_version = 0");
-  old.close();
-  const db = openDatabase(path);
-  expect(await sqliteStore(db).getConversation("a")).toEqual(conversation);
-  expect(db.prepare("PRAGMA user_version").get()?.user_version).toBeGreaterThan(0);
-  db.close();
-});
+it.each([0, 1])(
+  "refuses a database from an earlier version, and leaves it alone",
+  async (version) => {
+    const old = openDatabase(path);
+    await sqliteStore(old).createConversation(conversation);
+    old.exec(`PRAGMA user_version = ${version}`);
+    old.close();
+    expect(() => openDatabase(path)).toThrow(/new folder/);
+    const still = new DatabaseSync(path);
+    expect(still.prepare("SELECT id FROM conversations").all()).toHaveLength(1);
+    still.close();
+  },
+);
 
 it("does not touch a database that a newer version has written", () => {
   openDatabase(path).close();

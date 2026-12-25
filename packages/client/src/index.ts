@@ -4,10 +4,13 @@ import type {
   ApiKey,
   ClientConversation,
   HarnessEvent,
+  Me,
   Message,
   NewConnection,
+  NewConversation,
   Offer,
   PageEnd,
+  Product,
   SavedConnection,
   SavedKey,
   Sent,
@@ -19,10 +22,11 @@ export { applyEvent, emptyView } from "@levanify/harness-core";
 
 export type ClientOptions = {
   baseUrl: string;
-  /** A user token, or a function that gets a fresh one from your backend. */
-  token: string | (() => Promise<string>);
-  /** With the server key as the token: the user to act for. Never in a browser. */
-  user?: string;
+  /**
+   * What your backend signed for this user, or a function that gets a fresh one. Leave it out in a page
+   * at the server's own address: there the browser is signed in.
+   */
+  token?: string | (() => Promise<string>);
   fetch?: typeof fetch;
 };
 
@@ -45,13 +49,13 @@ export function createHarnessClient(options: ClientOptions) {
   const send = options.fetch ?? fetch;
 
   const call = async (method: string, path: string, body?: unknown, init?: RequestInit) => {
-    const token = typeof options.token === "string" ? options.token : await options.token();
+    const given = options.token;
+    const token = typeof given === "function" ? await given() : given;
     const response = await send(`${base}/v1${path}`, {
       ...init,
       method,
       headers: {
-        authorization: `Bearer ${token}`,
-        ...(options.user && { "harness-user": options.user }),
+        ...(token && { authorization: `Bearer ${token}` }),
         ...(body !== undefined && { "content-type": "application/json" }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
@@ -73,6 +77,7 @@ export function createHarnessClient(options: ClientOptions) {
   const one = (id: string) => `/conversations/${encodeURIComponent(id)}`;
 
   return {
+    me: () => json<Me>("GET", "/me"),
     models: () => json<Offer>("GET", "/models"),
 
     keys: async () => (await json<{ keys: SavedKey[] }>("GET", "/keys")).keys,
@@ -85,13 +90,19 @@ export function createHarnessClient(options: ClientOptions) {
       done("PUT", `/connections/${encodeURIComponent(name)}`, connection),
     removeConnection: (name: string) => done("DELETE", `/connections/${encodeURIComponent(name)}`),
 
+    /** Products of the same people, for conversations to work in. `page` leads back to `returnTo`. */
+    products: async (returnTo: string) => {
+      const query = new URLSearchParams({ return: returnTo });
+      return (await json<{ products: Product[] }>("GET", `/products?${query}`)).products;
+    },
+
     /** The ones used last come first, 200 at a time. For more, pass the last one you have. */
     conversations: async (after?: PageEnd) => {
       const query = after && new URLSearchParams({ updatedAt: after.updatedAt, id: after.id });
       const path = query ? `/conversations?${query}` : "/conversations";
       return (await json<{ conversations: ClientConversation[] }>("GET", path)).conversations;
     },
-    createConversation: (settings: Settings = {}) =>
+    createConversation: (settings: NewConversation = {}) =>
       json<ClientConversation>("POST", "/conversations", settings),
     conversation: (id: string) => json<ClientConversation>("GET", one(id)),
     updateConversation: (id: string, settings: Settings) =>

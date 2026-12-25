@@ -2,14 +2,37 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AccessError, type Billing, hostApp, signHostPerson } from "@agent-access/client";
+import { type Pretend, pretendPeople } from "@agent-access/client/testing";
 import { type ServerType, serve } from "@hono/node-server";
-import { createHarnessClient, type HarnessEvent } from "@levanify/harness-client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createHarnessClient, type HarnessEvent, type TurnOutcome } from "@levanify/harness-client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { completed, fakeHarness, say } from "../../core/test/fake.ts";
 import { pictures } from "../../harnesses/test/setup.ts";
-import { createHarnessServer, type ServerOptions } from "../src/index.ts";
+import { createHarnessServer, projectOf, type ServerOptions } from "../src/index.ts";
 
-const SERVER_KEY = "server-key-".padEnd(40, "x");
+const ORIGIN = "https://chat.example.com";
+let people: Pretend;
+/** Cookies by name. Everybody in a test is somebody without an organization, unless it says so. */
+let cookies: Map<string, string>;
+beforeEach(() => {
+  people = pretendPeople(projectOf(ORIGIN));
+  cookies = new Map();
+});
+const cookieOf = (name: string) => {
+  const cookie = cookies.get(name) ?? people.person(name).cookie;
+  cookies.set(name, cookie);
+  return cookie;
+};
+/** A browser at the server's address, which sends its cookie and says where it is. */
+const browser =
+  (cookie: string): typeof fetch =>
+  (url, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("cookie", cookie);
+    headers.set("origin", ORIGIN);
+    return fetch(url, { ...init, headers });
+  };
 const model = "claude-opus-5-6";
 
 /** The whole server over real HTTP, with a scripted harness. */
@@ -22,7 +45,7 @@ async function start(dataDir: string, options: Partial<ServerOptions> = {}) {
     return completed;
   });
   const server = await createHarnessServer({
-    ...{ serverKey: SERVER_KEY, masterKey: "m".repeat(40), dataDir },
+    ...{ people, origin: ORIGIN, masterKey: "m".repeat(40), dataDir },
     ...(!options.sandbox && { harnesses: [harness] }),
     ...{ trustedHosts: ["localhost:4100"], origins: ["https://chat.example"] },
     ...options,
@@ -37,7 +60,9 @@ async function start(dataDir: string, options: Partial<ServerOptions> = {}) {
     baseUrl,
     log,
     listen: server.listen,
-    as: (user: string) => createHarnessClient({ baseUrl, token: SERVER_KEY, user }),
+    as: (name: string) => createHarnessClient({ baseUrl, fetch: browser(cookieOf(name)) }),
+    /** With a token, as an agent or a page of another website. */
+    with: (token: string) => createHarnessClient({ baseUrl, token }),
     /** Cuts every open connection, as a proxy or a train tunnel would. */
     cut: () => "closeAllConnections" in http && http.closeAllConnections(),
     async stop() {
@@ -226,21 +251,19 @@ describe("the server", () => {
     }
   });
 
-  it("gives a browser a token for one user and nothing more", async () => {
-    const post = (token: string, headers = {}) =>
-      fetch(`${server.baseUrl}/v1/tokens`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, ...headers },
-        body: JSON.stringify({ user: "ann" }),
-      });
-    const { token } = await (await post(SERVER_KEY)).json();
-    expect((await post(token)).status).toBe(403);
-    expect((await post("wrong")).status).toBe(401);
-    expect((await post(`${token}x`)).status).toBe(401);
-
-    const { id } = await server.as("ann").createConversation();
-    const browser = createHarnessClient({ baseUrl: server.baseUrl, token, user: "bob" });
-    expect(await browser.conversations()).toMatchObject([{ id }]);
+  it("lets nobody in who is not signed in, nor a page of another site that borrows a cookie", async () => {
+    const ann = server.as("ann");
+    const { id } = await ann.createConversation();
+    const status = async (headers: Record<string, string>) =>
+      (await fetch(`${server.baseUrl}/v1/conversations/${id}`, { method: "DELETE", headers }))
+        .status;
+    expect(await status({})).toBe(401);
+    expect(await status({ authorization: "Bearer made-up" })).toBe(401);
+    const cookie = cookieOf("ann");
+    expect(await status({ cookie })).toBe(403);
+    expect(await status({ cookie, origin: "https://chat.example" })).toBe(403);
+    expect(await status({ cookie, "sec-fetch-site": "cross-site" })).toBe(403);
+    expect(await status({ cookie, origin: ORIGIN })).toBe(204);
   });
 
   it("answers only the browsers it was told about", async () => {
@@ -387,11 +410,249 @@ describe("the server's settings", () => {
   });
 
   it("refuses to start with a key that is too short, or with a sandbox and a login", async () => {
-    await expect(start(folder, { serverKey: "short" })).rejects.toThrow(/32 characters/);
+    await expect(start(folder, { masterKey: "short" })).rejects.toThrow(/32 characters/);
     const sandbox = { start: () => Promise.reject(new Error("Not needed here.")) };
     await expect(start(folder, { sandbox, login: true })).rejects.toThrow(/cannot use/);
     // It would run outside the sandbox, with a shell.
     const { harness } = fakeHarness("claude", async () => completed);
     await expect(start(folder, { sandbox, harnesses: [harness] })).rejects.toThrow(/yourself/);
+  });
+});
+
+describe("people, organizations and agents", () => {
+  const acme = () => {
+    const [one, two] = [people.organization("Acme"), people.organization("Other")];
+    const mia = people.person("mia", one, two);
+    cookies.set("mia", mia.cookie);
+    return { one, two, mia };
+  };
+
+  it("starts a conversation for one organization, and closes it when the person leaves", async () => {
+    const { one, two, mia } = acme();
+    const client = server.as("mia");
+    expect(await client.me()).toEqual({
+      person: { id: mia.id, name: "mia" },
+      organizations: [
+        { id: one, name: "Acme" },
+        { id: two, name: "Other" },
+      ],
+      alone: false,
+    });
+    await expect(client.createConversation()).rejects.toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining("Acme"),
+    });
+    const strange = people.organization("Strange");
+    await expect(client.createConversation({ organization: strange })).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    const work = await client.createConversation({ organization: one });
+    const own = await client.createConversation({ organization: null });
+    expect([work.organization, own.organization]).toEqual([one, null]);
+    expect(work).not.toHaveProperty("owner");
+    expect(await client.conversations()).toHaveLength(2);
+    people.leave(mia.id, one);
+    expect(await client.conversations()).toMatchObject([{ id: own.id }]);
+    await expect(client.conversation(work.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("shows an agent only the organization it works for, and keeps it from what is the person's", async () => {
+    const { one, two, mia } = acme();
+    const client = server.as("mia");
+    const work = await client.createConversation({ organization: one });
+    for (const organization of [two, null]) await client.createConversation({ organization });
+    const agent = server.with(people.allow(mia.id, { organization: one }));
+    expect(await agent.conversations()).toMatchObject([{ id: work.id }]);
+    expect(await agent.createConversation()).toMatchObject({ organization: one });
+    for (const organization of [two, null])
+      await expect(agent.createConversation({ organization })).rejects.toMatchObject({
+        code: "forbidden",
+      });
+    for (const attempt of [
+      () => agent.deleteConversation(work.id),
+      () => agent.putKey(key),
+      () => agent.keys(),
+      () => agent.removeConnection("office"),
+      () => agent.connections(),
+      () => agent.products(ORIGIN),
+    ])
+      await expect(attempt()).rejects.toMatchObject({ code: "forbidden" });
+    const reader = server.with(people.allow(mia.id, { organization: one, scopes: ["read"] }));
+    expect(await reader.conversation(work.id)).toMatchObject({ id: work.id });
+    await expect(reader.createConversation()).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("cuts off whoever follows a conversation once they may not see it", async () => {
+    const { one, mia } = acme();
+    const { id } = await server.as("mia").createConversation({ organization: one });
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    const stream = server.as("mia").events(id).next();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    people.leave(mia.id, one);
+    await vi.advanceTimersByTimeAsync(10_000);
+    vi.useRealTimers();
+    await expect(stream).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("signs in people of the app it is part of, also from the app's own pages", async () => {
+    const secret = "a secret of at least thirty-two characters";
+    await server.stop();
+    server = await start(folder, {
+      people: hostApp({ ...projectOf(ORIGIN), secret, signInUrl: "https://app.example/chat" }),
+    });
+    const said = { id: "ann-1", name: "Ann", organizations: [{ id: "acme", name: "Acme" }] };
+    const ann = createHarnessClient({
+      baseUrl: server.baseUrl,
+      token: () => signHostPerson(secret, ORIGIN, said),
+    });
+    await ann.putKey(key);
+    const { id } = await ann.createConversation();
+    await ann.send(id, { model, text: "hi" });
+    expect((await follow(ann, id, "turn.ended")).at(-1)).toMatchObject({
+      result: { status: "completed" },
+    });
+    const bob = server.with(await signHostPerson(secret, ORIGIN, { ...said, id: "bob-1" }));
+    expect(await bob.conversations()).toEqual([]);
+    const elsewhere = await signHostPerson(secret, "https://other.example", said);
+    await expect(server.with(elsewhere).conversations()).rejects.toMatchObject({ status: 401 });
+  });
+});
+
+describe("products of the same people", () => {
+  /** Answers with the token that it was sent. */
+  const product = async () => {
+    const asked: (string | undefined)[] = [];
+    const listening = createServer((request, response) => {
+      asked.push(request.headers.authorization);
+      response.end("fine");
+    });
+    await new Promise<void>((done) => listening.listen(0, "127.0.0.1", done));
+    const address = listening.address();
+    const port = typeof address === "object" ? address?.port : "";
+    return { url: `http://127.0.0.1:${port}/mcp`, asked, stop: () => listening.close() };
+  };
+
+  it("can be used in conversations for the organization that the person allowed it for", async () => {
+    const [acme, other] = [people.organization("Acme"), people.organization("Other")];
+    const mia = people.person("mia", acme, other);
+    cookies.set("mia", mia.cookie);
+    const boards = await product();
+    people.project("Whiteboard", boards.url);
+    people.project("White Board!", "https://elsewhere.example.com/mcp");
+    const client = server.as("mia");
+    await client.putKey(key);
+    const turnFor = async (organization: string) => {
+      const { id } = await client.createConversation({ organization });
+      await client.send(id, { model, text: "hi" });
+      await follow(client, id, "turn.ended");
+      return { id, servers: server.log.starts.at(-1)?.mcpServers ?? [] };
+    };
+    expect((await turnFor(acme)).servers).toEqual([]);
+
+    const [first, second] = await client.products(`${ORIGIN}/#settings`);
+    expect(first).toMatchObject({ name: "whiteboard", label: "Whiteboard", allowed: null });
+    expect(second).toMatchObject({ name: "white-board" });
+    expect(new URL(first?.page ?? "").searchParams.get("return")).toBe(`${ORIGIN}/#settings`);
+    people.letIn(mia.id, boards.url, acme);
+    expect((await client.products(ORIGIN))[0]?.allowed).toEqual({ organization: acme });
+
+    expect((await turnFor(other)).servers).toEqual([]);
+    const { id, servers } = await turnFor(acme);
+    expect(servers).toMatchObject([{ name: "whiteboard" }]);
+    const call = () => fetch(servers[0]?.url ?? "", { method: "POST" });
+    expect((await call()).status).toBe(200);
+    expect(boards.asked).toEqual([`Bearer pass-of-${mia.id}`]);
+    // The next message goes to the same process, although its key is another one by then.
+    const { length } = server.log.starts;
+    await client.send(id, { model, text: "again" });
+    await client.events(id).next();
+    await vi.waitFor(async () => expect(server.log.prompts.at(-1)).toContain("again"));
+    expect(server.log.starts).toHaveLength(length);
+
+    people.takeBack(mia.id, boards.url);
+    const refused = await call();
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("Whiteboard");
+    expect(boards.asked).toHaveLength(1);
+    boards.stop();
+  });
+});
+
+describe("credits", () => {
+  const prices = {
+    turn: 5,
+    models: { [model]: { input: 10, cached: 1, output: 100 } },
+  };
+  const shared = [{ type: "anthropic", apiKey: "shared" }] as const;
+  const usage = { inputTokens: 100_000, cachedInputTokens: 50_000, outputTokens: 1_000 };
+
+  /** A server where Agent Access runs credits, and what it was told. */
+  async function selling(outcome: () => TurnOutcome, options: Partial<ServerOptions> = {}) {
+    const told: unknown[] = [];
+    let left = 6;
+    const credits: Billing = {
+      async reserve({ credits, what, organization, person }) {
+        if (left < credits) throw new AccessError("no_credits", "Your credits are used up.");
+        left -= credits;
+        told.push({ credits, what, organization, person });
+        return { id: "r", available: left };
+      },
+      async settle({ credits }) {
+        told.push(credits);
+        return { available: left };
+      },
+    };
+    const acme = people.organization("Acme");
+    const mia = people.person("mia", acme);
+    cookies.set("mia", mia.cookie);
+    const { harness } = fakeHarness("claude", async (_, turn) => {
+      if (outcome().result.status !== "failed") say(turn, "hello");
+      return outcome();
+    });
+    await server.stop();
+    server = await start(folder, {
+      ...{ people: { ...people, credits }, prices, sharedKeys: shared, harnesses: [harness] },
+      ...options,
+    });
+    const turn = async (organization: string | null = acme) => {
+      const client = server.as("mia");
+      const { id } = await client.createConversation({ organization });
+      await client.send(id, { model, text: "hi" });
+      await follow(client, id, "turn.ended");
+      await vi.waitFor(() => expect(told.length % 2).toBe(0));
+    };
+    return { told, turn, acme, mia };
+  }
+
+  it("holds what a turn may cost, takes what it came to, and refuses when there is too little", async () => {
+    const { told, turn, acme, mia } = await selling(() => ({ ...completed, usage }));
+    await turn();
+    const what = "Claude Opus 5.6";
+    expect(told).toEqual([{ credits: 5, what, organization: acme, person: mia.id }, 0.65]);
+    await expect(turn()).rejects.toMatchObject({
+      status: 402,
+      message: "Your credits are used up.",
+    });
+    await expect(turn(null)).rejects.toMatchObject({ code: "no_credits" });
+    // A key of their own is between them and its provider.
+    await server.as("mia").putKey(key);
+    await turn();
+    expect(told).toHaveLength(2);
+  });
+
+  it("takes what was held when nobody knows what a turn used, and nothing when no model ran", async () => {
+    let outcome: TurnOutcome = completed;
+    const first = await selling(() => outcome);
+    await first.turn();
+    expect(first.told.at(-1)).toBe(5);
+    outcome = { result: { status: "failed", code: "auth", message: "No." }, usage: null };
+    const second = await selling(() => outcome);
+    await second.turn();
+    expect(second.told.at(-1)).toBe(0);
+  });
+
+  it("offers a model without a price only to those who have a key for it", async () => {
+    const { turn } = await selling(() => completed, { prices: { turn: 5, models: {} } });
+    await expect(turn()).rejects.toMatchObject({ code: "missing_credential" });
   });
 });

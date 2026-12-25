@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine, type HarnessEvent, type Message, memoryStore } from "@levanify/harness-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { me } from "../../core/test/fake.ts";
 import {
   antigravityHarness,
   claudeHarness,
@@ -58,7 +59,7 @@ describe.skipIf(models.length === 0)("real models", () => {
   it.each(models)("%s remembers over a restart, in its own session", async (model) => {
     const { start, turn } = world;
     const first = start();
-    const { id } = await first.createConversation("test");
+    const { id } = await first.createConversation(me);
     const hello = await turn(first, id, {
       model,
       text: "The code word is marmalade. Reply with OK only.",
@@ -78,7 +79,7 @@ describe.skipIf(models.length === 0)("real models", () => {
   it("all see the same picture, sent once", async () => {
     const { start, turn } = world;
     const engine = start();
-    const { id } = await engine.createConversation("test");
+    const { id } = await engine.createConversation(me);
     for (const [index, model] of models.entries()) {
       const answer = await turn(engine, id, {
         model,

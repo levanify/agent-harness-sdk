@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
+import { HarnessError } from "@levanify/harness-core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type RunningGateway, startGateway } from "../src/index.ts";
 
@@ -146,4 +147,29 @@ it.each([
   if (access.type !== "api") throw new Error("Expected an address.");
   const [method = "", path = ""] = request.split(" ");
   expect((await fetch(access.baseUrl + path, { method })).status).toBe(status);
+});
+
+it("asks for a key that lasts minutes before every request, also for a private address", async () => {
+  let count = 0;
+  const strict = await startGateway();
+  const pass = async () => {
+    if (count === 2) throw new HarnessError("forbidden", "Not any more.");
+    return { authorization: `Bearer ${++count}` };
+  };
+  const { mcpServers } = await strict.grant({ type: "login" }, [
+    { name: "boards", url: `http://${host}/mcp`, pass },
+  ]);
+  const url = mcpServers[0]?.url ?? "";
+  for (const expected of ["Bearer 1", "Bearer 2"]) {
+    expect((await fetch(url)).status).toBe(200);
+    expect(seen.at(-1)?.headers.authorization).toBe(expected);
+  }
+  const before = seen.length;
+  const refused = await fetch(url);
+  expect([refused.status, await refused.text()]).toEqual([
+    403,
+    expect.stringContaining("Not any more."),
+  ]);
+  expect(seen).toHaveLength(before);
+  await strict.close();
 });

@@ -10,39 +10,43 @@ import type {
   Store,
 } from "@levanify/harness-core";
 
+/** Databases before this one had users of a kind that nobody can match with today's people. */
+const OLDEST = 2;
+
 /**
- * Each step brings a database from the version before to its own, which is its place in the list.
+ * Each step after the first brings a database from the version before to its own, which is its place in the list.
  * Never change a step that was released: add one.
  */
 const steps = [
-  // Databases made before there were versions have these tables already.
   `
-    CREATE TABLE IF NOT EXISTS conversations (
+    CREATE TABLE conversations (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, updated_at TEXT NOT NULL, data TEXT NOT NULL
     ) STRICT;
-    CREATE INDEX IF NOT EXISTS by_owner ON conversations (owner, updated_at DESC);
-    CREATE TABLE IF NOT EXISTS events (
+    CREATE INDEX by_owner ON conversations (owner, updated_at DESC);
+    CREATE TABLE events (
       conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
       seq INTEGER NOT NULL, turn_id TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL,
       PRIMARY KEY (conversation_id, seq)
     ) STRICT, WITHOUT ROWID;
-    CREATE INDEX IF NOT EXISTS turns ON events (type, turn_id) WHERE type IN ('turn.started', 'turn.ended');
-    CREATE TABLE IF NOT EXISTS bindings (
+    CREATE INDEX turns ON events (type, turn_id) WHERE type IN ('turn.started', 'turn.ended');
+    CREATE TABLE bindings (
       conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
       harness TEXT NOT NULL, data TEXT NOT NULL,
       PRIMARY KEY (conversation_id, harness)
     ) STRICT;
-    CREATE TABLE IF NOT EXISTS images (
+    CREATE TABLE images (
       conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
       id TEXT NOT NULL, media_type TEXT NOT NULL, data BLOB NOT NULL,
       PRIMARY KEY (conversation_id, id)
     ) STRICT;
-    CREATE TABLE IF NOT EXISTS secrets (
+    CREATE TABLE secrets (
       owner TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, sealed BLOB NOT NULL,
       PRIMARY KEY (owner, kind, name)
     ) STRICT;
   `,
 ];
+
+const newest = OLDEST + steps.length - 1;
 
 export function openDatabase(path: string): DatabaseSync {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -55,12 +59,19 @@ export function openDatabase(path: string): DatabaseSync {
     BEGIN IMMEDIATE;
   `);
   const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
-  if (version > steps.length) {
+  const used = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'conversations'").get();
+  if (used && version < OLDEST) {
+    db.close();
+    throw new Error(
+      `${path} is from an earlier version, which had users of its own. Set HARNESS_DATA_DIR to a new folder.`,
+    );
+  }
+  if (version > newest) {
     db.close();
     throw new Error(`${path} was written by a newer version of this server. Start that one.`);
   }
-  for (const step of steps.slice(version)) db.exec(step);
-  db.exec(`PRAGMA user_version = ${steps.length}; COMMIT;`);
+  for (const step of steps.slice(version && version - OLDEST + 1)) db.exec(step);
+  db.exec(`PRAGMA user_version = ${newest}; COMMIT;`);
   return db;
 }
 
@@ -95,14 +106,14 @@ export function sqliteStore(db: DatabaseSync): Store {
     async deleteConversation(id) {
       db.prepare("DELETE FROM conversations WHERE id = ?").run(id);
     },
-    async listConversations(owner, limit, after) {
+    async listConversations(owners, limit, after) {
       return db
         .prepare(`
           SELECT data FROM conversations
-          WHERE owner = ?1 AND (?2 IS NULL OR (updated_at, id) < (?2, ?3))
+          WHERE owner IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR (updated_at, id) < (?2, ?3))
           ORDER BY updated_at DESC, id DESC LIMIT ?4
         `)
-        .all(owner, after?.updatedAt ?? null, after?.id ?? null, limit)
+        .all(JSON.stringify(owners), after?.updatedAt ?? null, after?.id ?? null, limit)
         .map((row) => JSON.parse(String(row.data)) as Conversation);
     },
     async append(conversationId, turnId, body) {

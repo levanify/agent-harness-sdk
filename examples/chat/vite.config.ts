@@ -1,41 +1,19 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig, loadEnv, type Plugin } from "vite";
+import { defineConfig, loadEnv } from "vite";
 
 const root = new URL("../..", import.meta.url).pathname;
 
+/** The chat and the server share one address, so that signing in to one is signing in to both. */
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, root, "");
-  const server = env.HARNESS_URL || "http://127.0.0.1:4700";
+  const server = loadEnv(mode, root, "").HARNESS_URL || "http://127.0.0.1:4700";
+  const { port, hostname: host } = new URL(process.env.ORIGIN || "http://localhost:4710");
   return {
-    plugins: [react(), backend(server, env.HARNESS_SERVER_KEY ?? "")],
-    define: { __HARNESS_URL__: JSON.stringify(server) },
-    server: { host: "localhost", port: 4710, strictPort: true },
-  };
-});
-
-/**
- * Stands in for your app's backend. It keeps the server key, knows who is signed in, and gives that
- * person's browser a token. Here everyone is the same person.
- */
-function backend(server: string, serverKey: string): Plugin {
-  return {
-    name: "example-backend",
-    configureServer({ middlewares }) {
-      middlewares.use("/token", async (_, response) => {
-        response.setHeader("content-type", "application/json");
-        try {
-          const answer = await fetch(`${server}/v1/tokens`, {
-            method: "POST",
-            headers: { authorization: `Bearer ${serverKey}` },
-            body: JSON.stringify({ user: "me" }),
-          });
-          response.statusCode = answer.status;
-          response.end(await answer.text());
-        } catch {
-          response.statusCode = 502;
-          response.end(JSON.stringify({ error: { message: `No harness server at ${server}.` } }));
-        }
-      });
+    plugins: [react()],
+    server: {
+      host,
+      port: Number(port),
+      strictPort: true,
+      proxy: { "/v1": server, "/access": server, "/.well-known": server },
     },
   };
-}
+});

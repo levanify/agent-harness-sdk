@@ -16,6 +16,7 @@ import {
   memoryStore,
   type Request,
 } from "@levanify/harness-core";
+import { me } from "../../core/test/fake.ts";
 import { localFolders, startGateway } from "../src/index.ts";
 import { startMockMcp } from "./mock-mcp.ts";
 import { startMockModel } from "./mock-model.ts";
@@ -73,7 +74,7 @@ export async function setup(harnesses: Harness[], trustedHosts: string[] = []) {
       mcpServers = [],
       ...settings
     }: Partial<ConversationSettings> & { mcpServers?: McpServer[] } = {}): Promise<string> {
-      const { id } = await engine.createConversation("test", settings);
+      const { id } = await engine.createConversation(me, settings);
       connected.set(id, mcpServers);
       return id;
     },

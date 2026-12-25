@@ -12,9 +12,12 @@ import type {
   LogEvent,
   LogEventBody,
   McpServer,
+  Model,
+  Owner,
   Question,
   ToolCall,
   TurnOutcome,
+  Usage,
 } from "./contracts.ts";
 
 /** How a harness reaches its model: through the gateway, or with its own login. */
@@ -103,12 +106,19 @@ export interface Store {
   /** Does nothing when there is no such conversation. */
   updateConversation(
     id: string,
-    change: Partial<Omit<Conversation, "id" | "owner">>,
+    change: Partial<Omit<Conversation, "id" | keyof Owner>>,
   ): Promise<void>;
   /** With its log, images and bindings. */
   deleteConversation(id: string): Promise<void>;
-  /** By `updatedAt` and then `id`, both falling, from the one that comes after `after`. */
-  listConversations(owner: string, limit: number, after?: PageEnd): Promise<Conversation[]>;
+  /**
+   * Those of any of these owners, by `updatedAt` and then `id`, both falling, from the one that comes
+   * after `after`.
+   */
+  listConversations(
+    owners: readonly string[],
+    limit: number,
+    after?: PageEnd,
+  ): Promise<Conversation[]>;
   /** Gives the event the conversation's next `seq`, from 1. */
   append(conversationId: string, turnId: string, body: LogEventBody): Promise<LogEvent>;
   /** In order of `seq`, without `after` itself. */
@@ -134,6 +144,16 @@ export type Grant = {
   mcpServers: SessionOptions["mcpServers"];
   revoke(): void;
 };
+
+/** A turn that is about to start, for whoever decides what it costs. */
+export type Costly = {
+  turnId: string;
+  conversation: Conversation;
+  model: Model;
+  credential: Credential;
+};
+/** Called once, when the turn has ended. Null when its use is not known, which is not the same as none. */
+export type Settle = (usage: Usage | null) => Promise<void>;
 
 /** Gives a harness throwaway addresses, and adds the real credentials on the way out. */
 export interface Gateway {

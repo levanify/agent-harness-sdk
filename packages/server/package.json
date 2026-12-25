@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@agent-access/client": "file:../../vendor/agent-access-client-0.1.0-4eb451a.tgz",
     "@hono/node-server": "2.1.13",
     "@levanify/harness-adapters": "workspace:*",
     "@levanify/harness-core": "workspace:*",
