@@ -83,11 +83,73 @@ To run it inside your own Node server, use `createHarnessServer` from `@levanify
 
 ## People, organizations and credits
 
-With [Agent Access](https://github.com/levanify/agent-access-sdk), people sign in there, once for all its products. Set `AGENT_ACCESS_URL`, `AGENT_ACCESS_ID` and `AGENT_ACCESS_SECRET`, and register `<your address>/v1` as this project's address for agents.
+With [Agent Access](https://github.com/levanify/agent-access-sdk), people sign in there, once for all its products. [Set up Agent Access](#set-up-agent-access) has the steps.
 
 - A conversation belongs to one person, and works for one of their organizations or only for them. Nobody else can open it. When they leave the organization, it closes.
 - Agents and scripts can read and write conversations for whoever connected them. They cannot touch keys or connections, or delete a conversation.
 - `HARNESS_PRICES` charges the organization's credits for the use of your shared keys. A user's own key costs none.
+
+## Set up Agent Access
+
+[Agent Access](https://github.com/levanify/agent-access-sdk) is a small server of its own. It keeps the accounts, groups and invitations for every Agent Kit product, so people sign in once for all of them. You need it when several people use one server. Alone, an owner key is enough. When Harness is part of your own app, [use your app’s sign-in](#put-it-in-your-app) in place of it.
+
+**1. Start Agent Access**
+
+```sh
+git clone https://github.com/levanify/agent-access-sdk.git
+cd agent-access-sdk
+pnpm install
+pnpm dev
+```
+
+It prints its address, http://localhost:8788, and an owner key. Sign in with the key, and give your name and email address. You now run this server.
+
+**2. Connect Agent Harness**
+
+In Agent Access open **Projects**, and fill in **Connect a project**:
+
+| Field | On your own computer | On a server |
+| --- | --- | --- |
+| Name | Agent Harness | Agent Harness |
+| Address | `http://localhost:4710` | `https://harness.example.com` |
+| Sign-in address | `http://localhost:4710/access/callback` | `https://harness.example.com/access/callback` |
+| MCP address | `http://localhost:4710/v1` | `https://harness.example.com/v1` |
+| Agents may be allowed to | `read`, `write` | the same |
+
+`localhost:4710` is the example chat, which passes these addresses on to the server. The last address ends in `/v1`, because Harness gives agents an HTTP API and no MCP server.
+
+Press **Connect**. It shows three settings, and the secret only this once.
+
+**3. Give Agent Harness the three settings**
+
+Put them in `.env`, with the values you got. Then start the server, and `pnpm chat` in a second terminal:
+
+```sh
+AGENT_ACCESS_URL=http://localhost:8788
+AGENT_ACCESS_ID=project_…
+AGENT_ACCESS_SECRET=secret_…
+```
+
+```sh
+pnpm start
+```
+
+Open http://localhost:4710 and sign in. You go to Agent Access, and come back signed in.
+
+**4. Bring people in**
+
+In Agent Access, make an organization and invite people to it by email address. A conversation is never shared. It belongs to one person, and works for one of their organizations or only for them.
+
+**5. Connect an agent**
+
+Agents and scripts use the address with `/v1`, and a key. Make one in Agent Access, under **Your agents**.
+
+**Good to know**
+
+- Set only one of `AGENT_ACCESS_…`, `HOST_APP_…` and `OWNER_KEY`. With two of them the server does not start.
+- Decide before you begin to work. With another one of the three, people get other IDs, and cannot open what they made before.
+- Outside your own computer both servers need an `https://` address. Set `ORIGIN` to the one of Harness. [Run Agent Access](https://github.com/levanify/agent-access-sdk/blob/main/docs/self-hosting.md) has its settings, with sign-in by Google or a company account.
+- Whoever is removed in Agent Access loses access here within about a minute.
 
 ## Whiteboards, tables, sites and the others
 
