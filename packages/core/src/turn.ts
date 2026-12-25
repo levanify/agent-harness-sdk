@@ -45,7 +45,7 @@ const isLasting = (answer: Answer) =>
  * every item completed, every request resolved and exactly one `turn.ended`.
  */
 export class Turn implements TurnContext {
-  readonly id = crypto.randomUUID();
+  readonly id: string;
   /** Items as clients have seen them. */
   readonly #open = new Map<string, Item>();
   /** Tools that nobody can say of how they ended. */
@@ -61,6 +61,8 @@ export class Turn implements TurnContext {
   #silence: ReturnType<typeof setTimeout> | undefined;
   #length: ReturnType<typeof setTimeout> | undefined;
   stopReason: StopReason | undefined;
+  /** The harness has done something, so a model was used. */
+  began = false;
   readonly #stopping = new AbortController();
 
   readonly conversation: Conversation;
@@ -70,12 +72,14 @@ export class Turn implements TurnContext {
   readonly #silentMs: number;
 
   constructor(
+    id: string,
     conversation: Conversation,
     servers: readonly McpServer[],
     store: Store,
     publish: (event: HarnessEvent) => void,
     limits: { silentTurnMs: number; turnMs: number },
   ) {
+    this.id = id;
     this.conversation = conversation;
     this.servers = servers;
     this.#store = store;
@@ -92,6 +96,7 @@ export class Turn implements TurnContext {
   }
 
   start(item: Item): void {
+    this.began = true;
     this.#live({ type: "item.started", item });
   }
 
@@ -100,6 +105,7 @@ export class Turn implements TurnContext {
   }
 
   complete(item: Item, status: ItemStatus): void {
+    this.began ||= item.type !== "message" || item.role === "assistant";
     this.log(this.#completed(item, status));
   }
 
@@ -143,6 +149,7 @@ export class Turn implements TurnContext {
 
   /** Its answer has the type of the request: `answer` lets no other through. */
   #ask(request: Request): Promise<Answer> {
+    this.began = true;
     if (this.#over) return Promise.reject(new TurnStopped());
     return new Promise((resolve, reject) => {
       this.#requests.set(request.id, { request, resolve, reject });

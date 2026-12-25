@@ -1,30 +1,31 @@
 import "@fontsource-variable/schibsted-grotesk";
-import { createHarnessClient } from "@levanify/harness-client";
+import { createHarnessClient, HarnessClientError } from "@levanify/harness-client";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import { SignIn } from "./SignIn.tsx";
 import "./style.css";
 
-declare const __HARNESS_URL__: string;
+// The browser is signed in at this address, so it needs no token.
+const client = createHarnessClient({ baseUrl: location.origin });
 
-let token: { value: string; until: number } | undefined;
-const client = createHarnessClient({
-  baseUrl: __HARNESS_URL__,
-  async token() {
-    if (token && token.until > Date.now()) return token.value;
-    const response = await fetch("/token");
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.error?.message ?? "Could not sign in.");
-    token = { value: body.token, until: Date.now() + (body.expiresIn - 60) * 1000 };
-    return token.value;
-  },
-});
-
-const root = document.getElementById("root");
-if (root) {
-  createRoot(root).render(
-    <StrictMode>
-      <App client={client} />
-    </StrictMode>,
+const element = document.getElementById("root");
+if (element) {
+  const root = createRoot(element);
+  client.me().then(
+    (me) =>
+      root.render(
+        <StrictMode>
+          <App client={client} me={me} />
+        </StrictMode>,
+      ),
+    (error: Error) =>
+      root.render(
+        error instanceof HarnessClientError && error.status === 401 ? (
+          <SignIn />
+        ) : (
+          <SignIn problem={error.message} />
+        ),
+      ),
   );
 }

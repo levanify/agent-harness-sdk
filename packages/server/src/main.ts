@@ -1,6 +1,12 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { readPeople } from "@agent-access/client";
 import { dockerSandbox } from "@levanify/harness-adapters";
 import { ApiKey } from "@levanify/harness-core";
 import { z } from "zod";
+import { Prices } from "./credits.ts";
+import { projectOf } from "./people.ts";
 import { createHarnessServer } from "./server.ts";
 
 const flag = z.stringbool().default(false);
@@ -11,11 +17,28 @@ const list = z
 
 const parsed = z
   .object({
-    HARNESS_SERVER_KEY: z.string().min(32),
     HARNESS_MASTER_KEY: z.string().min(32),
     HARNESS_DATA_DIR: z.string().default(".data"),
     HOST: z.string().default("127.0.0.1"),
     PORT: z.coerce.number().int().default(4700),
+    ORIGIN: z.url().optional(),
+    OWNER_KEY: z.string().optional(),
+    AGENT_ACCESS_URL: z.string().optional(),
+    HOST_APP_URL: z.string().optional(),
+    HARNESS_PRICES: z
+      .string()
+      .optional()
+      .transform((text, context) => {
+        if (!text) return undefined;
+        try {
+          return Prices.parse(JSON.parse(text));
+        } catch (error) {
+          context.addIssue(
+            error instanceof z.ZodError ? z.prettifyError(error) : "This is not JSON.",
+          );
+          return z.NEVER;
+        }
+      }),
     HARNESS_ORIGINS: list,
     HARNESS_TRUSTED_HOSTS: list,
     HARNESS_SANDBOX: z.enum(["none", "docker"]).default("none"),
@@ -48,8 +71,29 @@ const sharedKeys = Object.entries(shared).flatMap(([type, apiKey]) =>
   apiKey ? [ApiKey.parse({ type, apiKey, ...(type === "bedrock" && { region }) })] : [],
 );
 
+/**
+ * On your own computer it starts without saying who comes in: a key is made once, and kept beside the
+ * conversations.
+ */
+function localKey(): string | undefined {
+  if (env.AGENT_ACCESS_URL || env.HOST_APP_URL || env.OWNER_KEY) return undefined;
+  if (!["127.0.0.1", "::1", "localhost"].includes(env.HOST)) return undefined;
+  const file = join(env.HARNESS_DATA_DIR, "owner-key");
+  mkdirSync(env.HARNESS_DATA_DIR, { recursive: true, mode: 0o700 });
+  if (!existsSync(file))
+    writeFileSync(file, `${randomBytes(24).toString("base64url")}\n`, { mode: 0o600 });
+  return readFileSync(file, "utf8").trim();
+}
+const ownerKey = localKey();
+const origin = env.ORIGIN ?? `http://localhost:${env.PORT}`;
+
 const server = await createHarnessServer({
-  serverKey: env.HARNESS_SERVER_KEY,
+  people: readPeople(
+    ownerKey ? { ...process.env, OWNER_KEY: ownerKey } : process.env,
+    projectOf(origin),
+  ),
+  origin,
+  ...(env.HARNESS_PRICES && { prices: env.HARNESS_PRICES }),
   masterKey: env.HARNESS_MASTER_KEY,
   dataDir: env.HARNESS_DATA_DIR,
   origins: env.HARNESS_ORIGINS,
@@ -67,6 +111,7 @@ const server = await createHarnessServer({
 const listening = await server.listen(env.PORT, env.HOST);
 const harnesses = [...new Set(server.engine.models.map(({ harness }) => harness))].join(", ");
 console.log(`Agent Harness on http://${env.HOST}:${listening.port} with ${harnesses}`);
+if (ownerKey) console.log(`Sign in at ${origin} with this owner key: ${ownerKey}`);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {

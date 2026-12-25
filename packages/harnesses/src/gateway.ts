@@ -7,6 +7,7 @@ import {
   type Credential,
   type Gateway,
   HarnessError,
+  type McpServer,
   type ModelAccess,
 } from "@levanify/harness-core";
 import { readableToolLists } from "./tool-schemas.ts";
@@ -14,6 +15,8 @@ import { readableToolLists } from "./tool-schemas.ts";
 type Upstream = {
   base: URL;
   headers: Record<string, string>;
+  /** Headers that are good for minutes only. */
+  pass?: McpServer["pass"];
   /** `METHOD /path` under `base` that a turn needs. Null for an MCP server, which has one address. */
   paths: RegExp | null;
 };
@@ -38,14 +41,26 @@ export type RunningGateway = Gateway & {
 export async function startGateway(options: GatewayOptions = {}): Promise<RunningGateway> {
   const trusted = new Set(options.trustedHosts ?? []);
   const grants = new Map<string, Map<string, Upstream>>();
-  const server = http.createServer((request, response) => {
+  const server = http.createServer(async (request, response) => {
     const [, token = "", name = "", rest = ""] =
       /^\/([^/]+)\/([^/?]+)(.*)$/.exec(request.url ?? "") ?? [];
     const upstream = grants.get(token)?.get(name);
     const target = upstream && targetOf(upstream, request.method ?? "", rest);
     if (!target) return refuse(response, 404, "Not available through this gateway.");
+    let passed: Record<string, string> | undefined;
     try {
-      forward(request, response, target, upstream, trusted.has(hostOf(target)));
+      passed = await upstream.pass?.();
+    } catch (error) {
+      if (error instanceof HarnessError) return refuse(response, error.status, error.message);
+      console.error("A key could not be asked for.", error);
+      return refuse(response, 502, `There is no key for ${target.host} right now.`);
+    }
+    // The harness may have given up while we waited.
+    if (response.destroyed) return;
+    try {
+      const secrets = { ...upstream.headers, ...passed };
+      const known = trusted.has(hostOf(target)) || upstream.pass !== undefined;
+      forward(request, response, target, { ...upstream, headers: secrets }, known);
     } catch {
       // Node refuses some characters in a header, and a throw here would end the server.
       refuse(response, 502, "The stored key or a header has a character that cannot be sent.");
@@ -69,8 +84,11 @@ export async function startGateway(options: GatewayOptions = {}): Promise<Runnin
       }
       for (const server of servers) {
         const base = parseUrl(server.url);
-        checkUrl(base, trusted);
-        upstreams.set(`mcp-${server.name}`, { base, headers: server.headers ?? {}, paths: null });
+        if (!server.pass) checkUrl(base, trusted);
+        upstreams.set(`mcp-${server.name}`, {
+          ...{ base, headers: server.headers ?? {}, paths: null },
+          ...(server.pass && { pass: server.pass }),
+        });
       }
       grants.set(token, upstreams);
       const root = `http://127.0.0.1:${port}/${token}`;

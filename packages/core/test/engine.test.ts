@@ -7,7 +7,7 @@ import {
   memoryStore,
   type Store,
 } from "../src/index.ts";
-import { completed, engineWith, fakeHarness, foldersThat, say, until } from "./fake.ts";
+import { completed, engineWith, fakeHarness, foldersThat, me, say, until } from "./fake.ts";
 
 const claude = { model: "claude-opus-5-6" };
 const codex = { model: "gpt-6.3-astra" };
@@ -21,7 +21,7 @@ const echo = () =>
 describe("a turn", () => {
   it("is a numbered log with streaming detail in between", async () => {
     const { engine } = engineWith([echo().harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     const events = await until(engine, id, "turn.ended");
     expect(types(events).filter((type) => !type.startsWith("item."))).toEqual([
@@ -41,7 +41,7 @@ describe("a turn", () => {
       return { result: { status: "failed", code: "provider", message: "x" }, usage: null };
     });
     const { engine } = engineWith([harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     const events = await until(engine, id, "turn.ended");
     expect(events).toContainEqual(
@@ -63,7 +63,7 @@ describe("a turn", () => {
       return completed;
     });
     const { engine } = engineWith([harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "one" });
     await expect(engine.send(id, { ...claude, text: "two" })).rejects.toMatchObject({
       code: "conflict",
@@ -76,7 +76,7 @@ describe("a turn", () => {
 
   it("refuses what it cannot run, before anything is logged", async () => {
     const { engine, store, keys } = engineWith([echo().harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     delete keys.claude;
     await expect(engine.send(id, { ...claude, text: "hi" })).rejects.toMatchObject({
       code: "missing_credential",
@@ -97,7 +97,7 @@ describe("a turn", () => {
   it("ends when the harness ignores being stopped, or falls silent", async () => {
     const never = fakeHarness("claude", () => new Promise(() => {}));
     const { engine, granted } = engineWith([never.harness], { stopMs: 20 });
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     await vi.waitFor(() => expect(never.log.prompts).toHaveLength(1));
     await engine.interrupt(id);
@@ -107,7 +107,7 @@ describe("a turn", () => {
     expect(granted.open).toBe(0);
 
     const silent = engineWith([never.harness], { stopMs: 20, silentTurnMs: 30 }).engine;
-    const quiet = await silent.createConversation("me");
+    const quiet = await silent.createConversation(me);
     await silent.send(quiet.id, { ...claude, text: "hi" });
     expect((await until(silent, quiet.id, "turn.ended")).at(-1)).toMatchObject({
       result: { status: "failed", code: "timeout" },
@@ -120,7 +120,7 @@ describe("a turn", () => {
       return completed;
     });
     const { engine } = engineWith([harness], { silentTurnMs: 20 });
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     const opened = (await until(engine, id, "request.opened")).at(-1);
     if (opened?.type !== "request.opened") throw new Error("Expected a question.");
@@ -143,7 +143,7 @@ describe("approvals", () => {
 
   it("remembers one exact command, and forgets when the rules change", async () => {
     const { engine } = engineWith([asks().harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     const requests = async (text: string) => {
       const after = (await engine.getConversation(id)).allowed.length;
       const seen: HarnessEvent[] = [];
@@ -169,7 +169,7 @@ describe("approvals", () => {
 
   it("lets only one answer through", async () => {
     const { engine } = engineWith([asks().harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "ls" });
     const opened = (await until(engine, id, "request.opened")).at(-1);
     if (opened?.type !== "request.opened") throw new Error();
@@ -191,7 +191,7 @@ describe("switching", () => {
       return completed;
     });
     const { engine } = engineWith([a.harness, b.harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     const send = async (message: typeof claude, text: string) => {
       await engine.send(id, { ...message, text });
       await engine.idle(id);
@@ -212,7 +212,7 @@ describe("switching", () => {
     const one = echo();
     const two = fakeHarness("codex", async () => completed);
     const { engine } = engineWith([one.harness, two.harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "make it bold", context: "Selected: B2" });
     const events = await until(engine, id, "turn.ended");
     expect(one.log.prompts[0]).toMatch(
@@ -231,7 +231,7 @@ describe("switching", () => {
   it("starts a fresh session with everything when the key, instructions or session change", async () => {
     const a = echo();
     const { engine, keys } = engineWith([a.harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     const send = async (text: string) => {
       await engine.send(id, { ...claude, text });
       await engine.idle(id);
@@ -252,7 +252,7 @@ describe("switching", () => {
     const { engine, store, keys } = engineWith([echo().harness]);
     keys.claude = { type: "anthropic", apiKey: "sk-secret" };
     const set = vi.spyOn(store, "setBinding");
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "one" });
     await engine.idle(id);
     expect(JSON.stringify(set.mock.calls)).toContain("fingerprint");
@@ -277,7 +277,7 @@ describe("following", () => {
       return completed;
     });
     const { engine } = engineWith([harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     const early = until(engine, id, "turn.ended");
     await until(engine, id, "item.delta");
@@ -301,7 +301,7 @@ describe("after a crash", () => {
   it("ends the turn that was running and drops the session it may have changed", async () => {
     const a = echo();
     const { engine, make, store } = engineWith([a.harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "one" });
     await engine.idle(id);
     await store.setBinding(id, "claude", null);
@@ -346,7 +346,7 @@ describe("when things go wrong at a bad moment", () => {
         },
       },
     ]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     await engine.idle(id);
     const deleted = engine.deleteConversation(id);
@@ -364,7 +364,7 @@ describe("when things go wrong at a bad moment", () => {
     const start: typeof harness.start = (options) =>
       stuck ? new Promise(() => {}) : harness.start(options);
     const { engine } = engineWith([{ ...harness, start }], { stopMs: 20 });
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     await engine.interrupt(id);
     await engine.idle(id);
@@ -389,7 +389,7 @@ describe("when things go wrong at a bad moment", () => {
       return completed;
     });
     const { engine } = engineWith([harness], {}, { store });
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     const joins = Array.from({ length: 15 }, async (_, index) => {
       await new Promise((resolve) => setTimeout(resolve, index * 4));
@@ -405,7 +405,7 @@ describe("when things go wrong at a bad moment", () => {
 
   it("does not run an old workspace conversation once the operator took the sandbox away", async () => {
     const { engine, store } = engineWith([echo().harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await store.updateConversation(id, { tools: "workspace" });
     await expect(engine.send(id, { ...claude, text: "hi" })).rejects.toThrow(/does not offer/);
   });
@@ -434,7 +434,7 @@ describe("stopping", () => {
       return completed;
     });
     const { engine } = engineWith([harness]);
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "make it" });
     await until(engine, id, "item.started");
     await engine.interrupt(id);
@@ -472,7 +472,7 @@ describe("stopping", () => {
         },
       },
     );
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     expect((await until(engine, id, "turn.ended")).at(-1)).toMatchObject({
       result: { status: "interrupted" },
@@ -487,13 +487,13 @@ describe("stopping", () => {
         return completed;
       });
       const { engine } = engineWith([harness]);
-      const { id } = await engine.createConversation("me");
+      const { id } = await engine.createConversation(me);
       // Refused, or started and then stopped.
       const sent = engine.send(id, { ...claude, text: "hi" }).catch(() => {});
       await (end === "delete" ? engine.deleteConversation(id) : engine.close());
       await sent;
       expect(log.closed, end).toBe(log.starts.length);
-      if (end === "delete") expect(await engine.listConversations("me")).toEqual([]);
+      if (end === "delete") expect(await engine.listConversations(["me"])).toEqual([]);
     }
   });
 });
@@ -517,7 +517,7 @@ describe("when something cannot be saved", () => {
     const { harness, log } = fakeHarness("claude", async () => completed);
     const store = failingOnce(({ type }) => type === "turn.ended");
     const { engine, granted } = engineWith([harness], { idleSessionMs: 1 }, { store });
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     expect((await until(engine, id, "turn.ended")).at(-1)).toMatchObject({
       result: { status: "completed" },
@@ -532,7 +532,7 @@ describe("when something cannot be saved", () => {
     });
     const store = failingOnce(({ type }) => type === "request.opened");
     const { engine } = engineWith([harness], {}, { store });
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     expect((await until(engine, id, "turn.ended")).at(-1)).toMatchObject({
       result: { status: "failed", message: expect.stringContaining("could not be saved") },
@@ -548,7 +548,7 @@ describe("when something cannot be saved", () => {
         body.item.role === "assistant",
     );
     const { engine } = engineWith([harness], {}, { store });
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     expect((await until(engine, id, "turn.ended")).at(-1)).toMatchObject({
       result: { status: "failed", message: expect.stringContaining("could not be saved") },
@@ -574,7 +574,7 @@ describe("when something cannot be saved", () => {
         },
       },
     );
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     const opened = (await until(engine, id, "request.opened")).at(-1);
     if (opened?.type !== "request.opened") throw new Error("Nothing was asked.");
@@ -593,7 +593,7 @@ describe("when something cannot be saved", () => {
       if (locked) throw new Error("EACCES");
     });
     const { engine } = engineWith([], {}, { folders });
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await expect(engine.deleteConversation(id)).rejects.toThrow(/EACCES/);
     expect(await engine.getConversation(id)).toBeDefined();
     locked = false;
@@ -620,7 +620,7 @@ describe("a process", () => {
       { idleSessionMs: 1 },
       { folders: foldersThat(async () => void order.push("folder removed")) },
     );
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     for (const text of ["one", "two"]) {
       await engine.send(id, { ...claude, text });
       await engine.idle(id);
@@ -638,7 +638,7 @@ describe("a process", () => {
       close: () => new Promise(() => {}),
     });
     const { engine } = engineWith([{ ...harness, start }], { idleSessionMs: 1 });
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "one" });
     await engine.idle(id);
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -668,7 +668,7 @@ describe("a process", () => {
         },
       },
     );
-    const { id } = await engine.createConversation("me");
+    const { id } = await engine.createConversation(me);
     const reads: number[] = [];
     for (let turn = 0; turn < 20; turn++) {
       read = 0;
@@ -689,7 +689,7 @@ it("asks again when another server has taken the name of an allowed one", async 
   });
   const mcpServers = async () => [{ name: "office", url }];
   const { engine } = engineWith([harness], {}, { mcpServers });
-  const { id } = await engine.createConversation("me");
+  const { id } = await engine.createConversation(me);
   let seen = 0;
   const asked = async () => {
     let count = 0;
@@ -734,7 +734,7 @@ it("logs nothing after the end of a turn, whatever a harness still says", async 
       },
     },
   );
-  const { id } = await engine.createConversation("me");
+  const { id } = await engine.createConversation(me);
   await engine.send(id, { ...claude, text: "hi" });
   await engine.idle(id);
   await new Promise((resolve) => setTimeout(resolve, 60));
@@ -748,7 +748,7 @@ it("shows nothing as running in a turn that a restart ended", async () => {
     return new Promise(() => {});
   });
   const { engine, make } = engineWith([harness]);
-  const { id } = await engine.createConversation("me");
+  const { id } = await engine.createConversation(me);
   await engine.send(id, { ...claude, text: "hi" });
   const before = await until(engine, id, "item.delta");
   const second = make();

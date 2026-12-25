@@ -1,4 +1,11 @@
-import type { ApiKey, HarnessClient, SavedConnection, SavedKey } from "@levanify/harness-client";
+import type {
+  ApiKey,
+  HarnessClient,
+  Me,
+  Product,
+  SavedConnection,
+  SavedKey,
+} from "@levanify/harness-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const providers: Record<ApiKey["type"], string> = {
@@ -7,15 +14,12 @@ const providers: Record<ApiKey["type"], string> = {
   gemini: "Google Gemini",
   bedrock: "Amazon Bedrock (Claude)",
 };
-const presets = [
-  { name: "office", label: "Office", url: "http://localhost:4100/mcp" },
-  { name: "sites", label: "Sites", url: "http://localhost:8787/mcp" },
-  { name: "memory", label: "Memory", url: "http://127.0.0.1:7490/mcp" },
-];
 
-export function Settings({ client, onClose }: { client: HarnessClient; onClose(): void }) {
+type Props = { client: HarnessClient; me: Me; onClose(): void };
+export function Settings({ client, me, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [keys, setKeys] = useState<SavedKey[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [connections, setConnections] = useState<SavedConnection[]>([]);
   const [type, setType] = useState<ApiKey["type"]>("anthropic");
   const [connection, setConnection] = useState({ name: "", url: "" });
@@ -24,6 +28,7 @@ export function Settings({ client, onClose }: { client: HarnessClient; onClose()
   const load = useCallback(async () => {
     setKeys(await client.keys());
     setConnections(await client.connections());
+    setProducts(await client.products(location.href));
   }, [client]);
   const change = useCallback(
     async (work: () => Promise<unknown>) => {
@@ -111,9 +116,36 @@ export function Settings({ client, onClose }: { client: HarnessClient; onClose()
         </form>
       </section>
 
+      {products.length > 0 && (
+        <section>
+          <h3>Your other products</h3>
+          <p>
+            Let conversations work in them as you, for one organization. They never do more than you
+            allow there.
+          </p>
+          <ul>
+            {products.map(({ name, label, allowed, page }) => (
+              <li key={name}>
+                <span>
+                  {label}{" "}
+                  <small>{allowed ? worksFor(me, allowed.organization) : "Not allowed"}</small>
+                </span>
+                <a
+                  className="button"
+                  href={page}
+                  aria-label={`${allowed ? "Change" : "Allow"} ${label}`}
+                >
+                  {allowed ? "Change" : "Allow"}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section>
         <h3>Connections</h3>
-        <p>MCP servers every harness can use: your documents, sites and memory stay the same.</p>
+        <p>Other MCP servers, with a key of yours. Every harness can use them.</p>
         <ul>
           {connections.map(({ name, url, trusted }) => (
             <li key={name}>
@@ -127,14 +159,6 @@ export function Settings({ client, onClose }: { client: HarnessClient; onClose()
             </li>
           ))}
         </ul>
-        <p className="presets">
-          Fill in for{" "}
-          {presets.map(({ name, label, url }) => (
-            <button key={name} type="button" onClick={() => setConnection({ name, url })}>
-              {label}
-            </button>
-          ))}
-        </p>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -185,3 +209,8 @@ export function Settings({ client, onClose }: { client: HarnessClient; onClose()
     </dialog>
   );
 }
+
+const worksFor = ({ organizations }: Me, id: string | null) =>
+  id === null
+    ? "In conversations that are only yours"
+    : `In conversations for ${organizations.find((one) => one.id === id)?.name ?? "an organization you left"}`;

@@ -100,6 +100,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@agent-access/client':
+        specifier: file:../../vendor/agent-access-client-0.1.0-730d183.tgz
+        version: file:vendor/agent-access-client-0.1.0-730d183.tgz
       '@hono/node-server':
         specifier: 2.1.13
         version: 2.1.13(hono@5.0.5)
@@ -121,6 +124,10 @@ importers:
         version: link:../client
 
 packages:
+
+  '@agent-access/client@file:vendor/agent-access-client-0.1.0-730d183.tgz':
+    resolution: {integrity: sha512-uo5r6YgBTIf7yfzlgI3dnT9ZK0krSno9WUk57mA+C7eSh7cWTizwct1d3uLze8+kQD+qGVotxQaThAKHqTVlHA==, tarball: file:vendor/agent-access-client-0.1.0-730d183.tgz}
+    version: 0.1.0
 
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.357':
     resolution: {integrity: sha512-GUIau2PIdq1YilyprFHsCCdf+xNDhT7ECeo0IqLFrFgjAmL1Hh/rReQotO0nsJbWCZrzwJE88BE1pKdmnJDdyw==}
@@ -2019,6 +2026,8 @@ packages:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
 snapshots:
+
+  '@agent-access/client@file:vendor/agent-access-client-0.1.0-730d183.tgz': {}
 
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.357':
     optional: true

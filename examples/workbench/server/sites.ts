@@ -1,49 +1,17 @@
-import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { join } from "node:path";
+import { agentFor, partOfUs, tokenFor } from "./host.ts";
 import { start } from "./processes.ts";
-import { address, home, kept, me, ports, root } from "./settings.ts";
+import { address, home, ports, root } from "./settings.ts";
 
 export type Site = { slug: string; name: string; version: number; live: boolean; changed: string };
 
 const origin = address("sites");
-let agentKey = "";
-let consoleCookie = "";
-
 export async function startSites() {
-  const data = join(home, "sites");
   const main = join(root, "node_modules/agent-sites-sdk/targets/node/dist/main.js");
-  const env = { PORT: String(ports.sites), DATA_DIR: data };
+  const env = { ...partOfUs, PORT: String(ports.sites), DATA_DIR: join(home, "sites") };
   await start("sites", process.execPath, [main], env, origin);
-  const ownerKey = JSON.parse(await readFile(join(data, "keys.json"), "utf8")).OWNER_KEY;
-  const form = (path: string, fields: Record<string, string>, scopes: string[] = []) => {
-    const body = new URLSearchParams(fields);
-    for (const scope of scopes) body.append("scope", scope);
-    return fetch(origin + path, {
-      method: "POST",
-      redirect: "manual",
-      headers: { origin, cookie: consoleCookie },
-      body,
-    });
-  };
-  const signedIn = await form("/signin", {
-    key: ownerKey,
-    name: me.name,
-    email: me.email,
-    return: "/",
-  });
-  consoleCookie = cookiesOf(signedIn.headers.getSetCookie());
-  if (!consoleCookie) throw new Error(`Sites did not sign in: ${signedIn.status}`);
-  agentKey = await kept("sites-agent-key", async () => {
-    // Without "publish": the assistant makes drafts, and you put them online.
-    const fields = { do: "create-key", name: "Workbench", where: "all" };
-    const page = await (await form("/connect", fields, ["read", "write"])).text();
-    const key = page.match(/ask_[\w-]+/)?.[0];
-    if (!key) throw new Error("Sites did not make a key.");
-    return key;
-  });
   await startPreview();
-  return { url: `${origin}/mcp`, key: agentKey };
 }
 
 /** Sites has no list over plain HTTP, so this is the call an agent would make. */
@@ -51,7 +19,7 @@ export async function listSites(): Promise<Site[]> {
   const answer = await fetch(`${origin}/mcp`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${agentKey}`,
+      authorization: `Bearer ${await agentFor("sites")}`,
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
     },
@@ -133,6 +101,9 @@ const draftHost = (slug: string) => `${slug}--draft.localhost:${ports.sites}`;
 
 /** The way a browser signs in to a draft: from the draft to the console and back with a code. */
 async function signIn(slug: string): Promise<string> {
+  const entering = new URLSearchParams({ token: await tokenFor("sites"), return: "/" });
+  const entered = await fetch(`${origin}/access/enter?${entering}`, { redirect: "manual" });
+  const consoleCookie = cookiesOf(entered.headers.getSetCookie());
   let cookie = "";
   let next = new URL(`http://${draftHost(slug)}/`);
   for (let step = 0; step < 6; step++) {

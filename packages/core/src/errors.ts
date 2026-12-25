@@ -5,6 +5,7 @@ export type ErrorCode =
   | "not_found"
   | "conflict"
   | "limit"
+  | "no_credits"
   | "missing_credential"
   | "upstream";
 
@@ -15,6 +16,7 @@ const STATUS = {
   not_found: 404,
   conflict: 409,
   limit: 429,
+  no_credits: 402,
   missing_credential: 424,
   upstream: 502,
 } as const satisfies Record<ErrorCode, number>;

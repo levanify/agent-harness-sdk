@@ -15,7 +15,16 @@ export function storeContract(
     afterEach(() => close?.());
 
     const conversation = (id: string, change: Partial<Conversation> = {}): Conversation => ({
-      ...{ id, owner: "me", title: "", instructions: "", allowed: [], connections: null },
+      ...{
+        id,
+        owner: "me",
+        person: "me",
+        organization: null,
+        title: "",
+        instructions: "",
+        allowed: [],
+        connections: null,
+      },
       ...{ tools: "mcp", approval: "ask", createdAt: "2026-01-01", updatedAt: "2026-01-01" },
       ...change,
     });
@@ -51,14 +60,18 @@ export function storeContract(
         await store.createConversation(
           conversation(id, { updatedAt: `2026-01-0${1 + (index >> 1)}` }),
         );
-      await store.createConversation(conversation("z", { owner: "someone else" }));
-      expect(ids(await store.listConversations("me", 9))).toEqual(["e", "d", "c", "b", "a"]);
-      const first = await store.listConversations("me", 2);
-      const second = await store.listConversations("me", 2, first.at(-1));
-      const third = await store.listConversations("me", 2, second.at(-1));
+      await store.createConversation(
+        conversation("z", { owner: "someone else", updatedAt: "2026-01-09" }),
+      );
+      expect(ids(await store.listConversations(["me"], 9))).toEqual(["e", "d", "c", "b", "a"]);
+      const first = await store.listConversations(["me"], 2);
+      const second = await store.listConversations(["me"], 2, first.at(-1));
+      const third = await store.listConversations(["me"], 2, second.at(-1));
       expect([first, second, third].map(ids)).toEqual([["e", "d"], ["c", "b"], ["a"]]);
+      expect(ids(await store.listConversations(["me", "someone else"], 2))).toEqual(["z", "e"]);
+      expect(await store.listConversations([], 9)).toEqual([]);
       await store.updateConversation("a", { updatedAt: "2026-02-01" });
-      expect(ids(await store.listConversations("me", 1))).toEqual(["a"]);
+      expect(ids(await store.listConversations(["me"], 1))).toEqual(["a"]);
     });
 
     it("numbers each conversation's events from 1, also when many come at once", async () => {

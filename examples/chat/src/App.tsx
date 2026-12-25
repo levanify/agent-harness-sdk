@@ -2,6 +2,7 @@ import type {
   ClientConversation,
   HarnessClient,
   Image,
+  Me,
   Model,
   ToolAccess,
 } from "@levanify/harness-client";
@@ -13,7 +14,15 @@ import { Thread } from "./Thread.tsx";
 
 const fromUrl = () => location.hash.slice(1) || undefined;
 
-export function App({ client }: { client: HarnessClient }) {
+/** What stands for "only me" where an organization can be chosen. */
+const ONLY_ME = "";
+
+export function App({ client, me }: { client: HarnessClient; me: Me }) {
+  const [worksFor, setWorksFor] = useState(() => {
+    const last = localStorage.getItem("organization");
+    const known = last === ONLY_ME || me.organizations.some(({ id }) => id === last);
+    return last !== null && known ? last : (me.organizations[0]?.id ?? ONLY_ME);
+  });
   const [models, setModels] = useState<readonly Model[]>([]);
   const [tools, setTools] = useState<readonly ToolAccess[]>(["mcp"]);
   const [conversations, setConversations] = useState<ClientConversation[]>([]);
@@ -60,7 +69,14 @@ export function App({ client }: { client: HarnessClient }) {
   };
   const send = (text: string, images: Image[]) =>
     attempt(async () => {
-      const target = id ?? (await client.createConversation({ tools: tools.at(-1) ?? "mcp" })).id;
+      const target =
+        id ??
+        (
+          await client.createConversation({
+            tools: tools.at(-1) ?? "mcp",
+            organization: worksFor || null,
+          })
+        ).id;
       await client.send(target, { text, images, model });
       if (!id) open(target);
     });
@@ -86,9 +102,33 @@ export function App({ client }: { client: HarnessClient }) {
             </li>
           ))}
         </ul>
+        {!me.alone && me.organizations.length > 0 && (
+          <label>
+            New ones are for
+            <select
+              value={worksFor}
+              onChange={({ target }) => {
+                localStorage.setItem("organization", target.value);
+                setWorksFor(target.value);
+              }}
+            >
+              {me.organizations.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+              <option value={ONLY_ME}>Only me</option>
+            </select>
+          </label>
+        )}
         <button type="button" className="plain" onClick={() => setSettingsOpen(true)}>
           Keys and connections
         </button>
+        <form method="post" action="/access/signout">
+          <button type="submit" className="plain">
+            Sign out{!me.alone && ` ${me.person.name}`}
+          </button>
+        </form>
       </nav>
 
       <main>
@@ -146,7 +186,7 @@ export function App({ client }: { client: HarnessClient }) {
         {failure && (
           <p className="problem" role="alert">
             {failure}
-            {/key/i.test(failure) && (
+            {/\bkey\b/i.test(failure) && (
               <button type="button" onClick={() => setSettingsOpen(true)}>
                 Add a key
               </button>
@@ -167,7 +207,7 @@ export function App({ client }: { client: HarnessClient }) {
           onStop={() => attempt(chat.interrupt)}
         />
       </main>
-      {settingsOpen && <Settings client={client} onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <Settings client={client} me={me} onClose={() => setSettingsOpen(false)} />}
     </div>
   );
 }

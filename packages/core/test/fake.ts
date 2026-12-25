@@ -17,6 +17,9 @@ import {
 export const completed: TurnOutcome = { result: { status: "completed" }, usage: null };
 type Script = (prompt: string, turn: TurnContext, stopped: Promise<void>) => Promise<TurnOutcome>;
 
+/** Whoever owns the conversations of a test. */
+export const me = { owner: "me", person: "me", organization: null };
+
 /** A harness whose turns are whatever the test says. */
 export function fakeHarness(id: HarnessId, script: Script) {
   const log = {
