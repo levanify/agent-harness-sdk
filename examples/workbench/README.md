@@ -47,7 +47,8 @@ rm -rf .data && docker rm -fv harness-workbench-db
 
 ## How it fits together
 
-- [`server/main.ts`](server/main.ts) runs the harness server inside itself and connects the four services. They are `trusted`, so nobody is asked before a tool runs. Each has its own permissions: here, the agent can draft sites but not publish them.
+- [`server/host.ts`](server/host.ts) is what makes the five one app. The workbench has the people, so it signs who somebody is, and Office, Sites, Memory, Brain and the harness trust that. None has accounts of its own. For the assistant it signs a second identity, "Assistant", with only what it may do: it can draft sites but not publish them.
+- [`server/main.ts`](server/main.ts) runs the harness server inside itself. It gets a short-lived pass for the four services when a turn needs one, so no keys are stored. Conversations are made with `approval: "auto"`, so nobody is asked before a tool runs.
 - Messages pass through it, so that Memory can add what it knows as `context`, and hears afterwards what was said. Turns that use Brain are not passed on: a copy of what the company knows would grow old in Memory, and the model would trust it instead of looking.
 - What you have open or selected goes into `context` too, from [`web/work.ts`](web/work.ts).
 - Drafts are shown from an address of their own, because an agent wrote them.

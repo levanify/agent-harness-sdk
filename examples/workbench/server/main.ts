@@ -13,10 +13,11 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { createServer as createVite } from "vite";
 import { listBrain, openInBrain, startBrain } from "./brain.ts";
+import { people, tokenFor } from "./host.ts";
 import { listFacts, memoryOf, startMemory } from "./memory.ts";
-import { officeToken, startOffice } from "./office.ts";
+import { startOffice } from "./office.ts";
 import { stopAll } from "./processes.ts";
-import { address, home, kept, me, ports, root, secret } from "./settings.ts";
+import { address, home, kept, ports, root, secret } from "./settings.ts";
 import { listSites, startSites } from "./sites.ts";
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -28,35 +29,23 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 process.once("exit", stopAll);
 
 console.log("Starting Office, Sites, Memory and Brain. The first time takes a minute.");
-const [office, sites, memory, brain] = await Promise.all([
-  startOffice(),
-  startSites(),
-  startMemory(),
-  startBrain(),
-]);
-const services = { office, sites, memory, brain };
+await Promise.all([startOffice(), startSites(), startMemory(), startBrain()]);
 
-const serverKey = await kept("harness-server-key", secret);
 const harness = await createHarnessServer({
-  serverKey,
+  people,
+  origin: address("app"),
   masterKey: await kept("harness-master-key", secret),
   dataDir: join(home, "harness"),
   login: true,
-  trustedHosts: Object.values(services).map(({ url }) => new URL(url).host),
 });
 
+const client = createHarnessClient({ baseUrl: address("app"), token: () => tokenFor("app") });
 const app = new Hono();
 app.onError((error, c) => c.json({ error: { message: error.message } }, 502));
 
-app.post("/api/office-token", async (c) => c.text(await officeToken()));
-
-app.post("/api/harness-token", async () =>
-  harness.app.request("/v1/tokens", {
-    method: "POST",
-    headers: { authorization: `Bearer ${serverKey}` },
-    body: JSON.stringify({ user: me.id }),
-  }),
-);
+/** Where your app would look at who is signed in. */
+app.post("/api/office-token", async (c) => c.text(await tokenFor("office")));
+app.post("/api/harness-token", async (c) => c.text(await tokenFor("app")));
 
 /** Messages pass through here, so that Memory can add what it knows and hear what was said. */
 app.post("/api/conversations/:id/messages", async (c) => {
@@ -120,13 +109,4 @@ const server = http.createServer((request, response) => {
 });
 await new Promise<void>((done) => server.listen(ports.app, "127.0.0.1", done));
 
-const client = createHarnessClient({ baseUrl: address("app"), token: serverKey, user: me.id });
-for (const [name, { url, key }] of Object.entries(services)) {
-  // Each of them has its own permissions and its own undo, so nobody is asked twice.
-  await client.putConnection(name, {
-    url,
-    headers: { Authorization: `Bearer ${key}` },
-    trusted: true,
-  });
-}
 console.log(`\nOpen ${address("app")}\nStop with Ctrl+C.`);

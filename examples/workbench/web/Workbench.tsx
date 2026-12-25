@@ -95,7 +95,7 @@ export function Workbench({ client }: { client: HarnessClient }) {
   };
   const send = (text: string, images: Image[]) =>
     attempt(async () => {
-      const target = id ?? (await client.createConversation({ instructions })).id;
+      const target = id ?? (await client.createConversation({ instructions, approval: "auto" })).id;
       const context = looking();
       const response = await fetch(`/api/conversations/${target}/messages`, {
         method: "POST",
