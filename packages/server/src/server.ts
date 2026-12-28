@@ -25,6 +25,8 @@ import { openDatabase, sqliteStore } from "./sqlite.ts";
 import { createVault } from "./vault.ts";
 
 export type ServerOptions = {
+  /** Use this Agent Access resource as the only MCP connection. */
+  kit?: string;
   /** Who comes in: `readPeople` of `@agent-access/client`, with `projectOf(origin)`. */
   people: People;
   /** Where people reach this server, or the app in front of it, such as https://chat.example.com. */
@@ -62,6 +64,18 @@ export async function createHarnessServer(options: ServerOptions) {
   if (sandbox && options.harnesses)
     throw new Error("Wrap your own harnesses in a sandbox yourself, with `sandboxed`.");
 
+  if (options.kit) {
+    const url = new URL(options.kit);
+    if (
+      !people.passes ||
+      options.kit !== `${url.origin}/mcp` ||
+      !(
+        url.protocol === "https:" ||
+        (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
+      )
+    )
+      throw new Error("Agent Kit needs Agent Access and an HTTPS /mcp URL, or HTTP on loopback.");
+  }
   const dataDir = resolve(options.dataDir);
   const db = openDatabase(join(dataDir, "harness.db"));
   const vault = createVault(db, options.masterKey);
@@ -87,6 +101,7 @@ export async function createHarnessServer(options: ServerOptions) {
       return login && accepts.includes("login") ? { type: "login" } : undefined;
     },
     async mcpServers(conversation) {
+      if (options.kit) return connectedProducts(people, conversation, options.kit);
       const own = vault.connections(conversation.person);
       const products = await connectedProducts(people, conversation);
       // Whoever gave a connection the name of a product means the connection.
@@ -114,6 +129,7 @@ export async function createHarnessServer(options: ServerOptions) {
     origin: new URL(options.origin).origin,
     origins: options.origins ?? [],
     checkUrl: gateway.check,
+    ...(options.kit && { kit: options.kit }),
   });
   return {
     app,

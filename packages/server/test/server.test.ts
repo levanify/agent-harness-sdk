@@ -532,6 +532,40 @@ describe("products of the same people", () => {
     return { url: `http://127.0.0.1:${port}/mcp`, asked, stop: () => listening.close() };
   };
 
+  it("pins Kit by URL, including after the user chooses another organization", async () => {
+    const kit = await product();
+    try {
+      await server.stop();
+      server = await start(folder, { kit: kit.url });
+      const org = people.organization("Team"),
+        other = people.organization("Other");
+      const user = people.person("lea", org, other);
+      cookies.set("lea", user.cookie);
+      people.project("Agent Kit", "https://other.example.com/mcp");
+      people.project("My team", kit.url);
+      const client = server.as("lea");
+      await client.putKey(key);
+      expect(await client.products(ORIGIN)).toMatchObject([{ name: "agent-kit", url: kit.url }]);
+      await expect(
+        client.putConnection("agent-kit", { url: "https://other.example.com/mcp" }),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      people.letIn(user.id, kit.url, org);
+      const { id } = await client.createConversation({ organization: org });
+      await client.send(id, { model, text: "open my work" });
+      await follow(client, id, "turn.ended");
+      const endpoints = server.log.starts.at(-1)?.mcpServers;
+      expect(endpoints).toMatchObject([{ name: "agent-kit" }]);
+      const call = () => fetch(endpoints?.[0]?.url ?? "", { method: "POST" });
+      expect((await call()).status).toBe(200);
+      people.takeBack(user.id, kit.url);
+      people.letIn(user.id, kit.url, other);
+      expect((await call()).status).toBe(403);
+      expect(kit.asked).toHaveLength(1);
+    } finally {
+      kit.stop();
+    }
+  });
+
   it("can be used in conversations for the organization that the person allowed it for", async () => {
     const [acme, other] = [people.organization("Acme"), people.organization("Other")];
     const mia = people.person("mia", acme, other);

@@ -21,17 +21,20 @@ export async function productsOf(
   { passes }: People,
   person: string,
   returnTo: string,
+  kit?: string,
 ): Promise<Product[]> {
   if (!passes) return [];
   const taken = new Set<string>();
-  return (await passes.reachable(person)).map(({ name: label, resource: url, allowed }) => {
-    const name = nameOf(label, taken);
-    taken.add(name);
-    return {
-      ...{ name, label, url, page: passes.page(url, returnTo) },
-      allowed: allowed && { organization: allowed.organization },
-    };
-  });
+  return (await passes.reachable(person))
+    .filter((p) => !kit || p.resource === kit)
+    .map(({ name: label, resource: url, allowed }) => {
+      const name = kit ? "agent-kit" : nameOf(label, taken);
+      taken.add(name);
+      return {
+        ...{ name, label, url, page: passes.page(url, returnTo) },
+        allowed: allowed && { organization: allowed.organization },
+      };
+    });
 }
 
 /**
@@ -41,15 +44,20 @@ export async function productsOf(
 export async function connectedProducts(
   people: People,
   { person, organization }: { person: string; organization: string | null },
+  kit?: string,
 ): Promise<McpServer[]> {
-  const products = await productsOf(people, person, "");
+  const products = await productsOf(people, person, "", kit);
   return products
     .filter(({ allowed }) => allowed && allowed.organization === organization)
     .map(({ name, label, url }) => ({
       ...{ name, url },
       async pass() {
         const pass = await people.passes?.get(person, url);
-        if (!pass)
+        const current =
+          kit && pass
+            ? (await people.passes?.reachable(person))?.find((p) => p.resource === url)?.allowed
+            : undefined;
+        if (!pass || (kit && (!current || current.organization !== organization)))
           throw new HarnessError("forbidden", `The user does not let us use ${label} any more.`);
         return { authorization: `Bearer ${pass.token}` };
       },

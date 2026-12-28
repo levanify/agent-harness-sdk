@@ -1,6 +1,6 @@
 {
   "name": "@levanify/harness-core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Events, model routing, sessions and the engine that switches between native harnesses.",
   "type": "module",
   "license": "Apache-2.0",

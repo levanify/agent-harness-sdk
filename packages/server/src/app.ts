@@ -34,6 +34,7 @@ import { productsOf } from "./products.ts";
 import type { Vault } from "./vault.ts";
 
 export type AppOptions = {
+  kit?: string;
   engine: Engine;
   vault: Vault;
   people: People;
@@ -204,7 +205,9 @@ export function createApp(options: AppOptions) {
   });
   app.get("/v1/products", async (c) => {
     const { return: returnTo = origin } = parse(ProductsQuery, c.req.query());
-    return c.json({ products: await productsOf(people, c.get("who").person.id, returnTo) });
+    return c.json({
+      products: await productsOf(people, c.get("who").person.id, returnTo, options.kit),
+    });
   });
 
   app.get("/v1/models", async (c) =>
@@ -247,6 +250,8 @@ export function createApp(options: AppOptions) {
     }),
   );
   app.put("/v1/connections/:name", async (c) => {
+    if (options.kit)
+      throw new HarnessError("forbidden", "This server uses Agent Kit. Connect it under Products.");
     const connection = await read(c.req.raw, ConnectionBody);
     checkUrl(connection.url);
     vault.putConnection(c.get("who").person.id, {

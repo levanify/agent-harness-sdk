@@ -22,6 +22,7 @@ const parsed = z
     HOST: z.string().default("127.0.0.1"),
     PORT: z.coerce.number().int().default(4700),
     ORIGIN: z.url().optional(),
+    KIT_MCP: z.url().optional(),
     OWNER_KEY: z.string().optional(),
     AGENT_ACCESS_URL: z.string().optional(),
     HOST_APP_URL: z.string().optional(),
@@ -88,6 +89,7 @@ const ownerKey = localKey();
 const origin = env.ORIGIN ?? `http://localhost:${env.PORT}`;
 
 const server = await createHarnessServer({
+  ...(env.KIT_MCP && { kit: env.KIT_MCP }),
   people: readPeople(
     ownerKey ? { ...process.env, OWNER_KEY: ownerKey } : process.env,
     projectOf(origin),
