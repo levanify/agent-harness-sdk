@@ -50,6 +50,33 @@ describe("handoff", () => {
     expect((result?.handoff.omittedItems ?? 0) + (result?.handoff.carriedItems ?? 0)).toBe(23);
   });
 
+  it("keeps what was said before what tools gave, and says that those can be asked again", () => {
+    const tool = (turn: number): Item => ({
+      ...{ type: "tool", id: `t${turn}`, kind: "mcp", server: "tables", name: "read_rows" },
+      ...{ input: { page: turn }, output: `row-${turn} ${"x".repeat(1_500)}` },
+    });
+    const turns = Array.from({ length: 160 }, (_, turn) => [
+      message("user", turn === 3 ? "Never write to Ada." : `question-${turn}.`),
+      tool(turn),
+      message("assistant", `I promise-${turn}.`),
+    ]);
+    const result = buildHandoff(log(...turns.flat()), "full", 60_000);
+    const text = result?.text ?? "";
+    expect(text).toContain("Never write to Ada.");
+    expect(turns.filter((_, turn) => text.includes(`I promise-${turn}.`))).toHaveLength(160);
+    // What room is left goes to the latest results.
+    const rows = turns.flatMap((_, turn) => (text.includes(`row-${turn} `) ? [turn] : []));
+    expect(rows.length).toBeGreaterThan(5);
+    expect(rows).toEqual(rows.map((_, index) => 160 - rows.length + index));
+    expect(text).toContain(`${160 - rows.length} tool results were left out`);
+    expect(result?.handoff).toMatchObject({ omittedItems: 160 - rows.length });
+  });
+
+  it("does not speak of left out tool results when there are none", () => {
+    const result = buildHandoff(log(message("user", "hello")), "full", 10_000);
+    expect(result?.text).not.toContain("left out");
+  });
+
   it("stays within its limit, whatever it is made of", () => {
     const image = { id: "i", mediaType: "image/png" } as const;
     const items = Array.from({ length: 2_000 }, (_, i): Item => {
