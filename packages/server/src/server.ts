@@ -21,6 +21,7 @@ import {
 } from "@levanify/harness-core";
 import { createApp } from "./app.ts";
 import { charge, type Prices } from "./credits.ts";
+import { stillThere } from "./people.ts";
 import { connectedProducts } from "./products.ts";
 import { openDatabase, sqliteStore } from "./sqlite.ts";
 import { createVault } from "./vault.ts";
@@ -103,6 +104,7 @@ export async function createHarnessServer(options: ServerOptions) {
       }
       return login && accepts.includes("login") ? { type: "login" } : undefined;
     },
+    mayGoOn: stillThere(people),
     async mcpServers(conversation) {
       if (options.kit) {
         // Threads created before managed mode must not inherit a new organization-wide connection.

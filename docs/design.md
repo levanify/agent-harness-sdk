@@ -70,7 +70,7 @@ The server knows nobody by itself. It asks `People` of `@agent-access/client`, w
 
 - A conversation's owner is `member:<organization>:<person>`, or `person:<person>` when it is only theirs. Whoever has that among their principals may open it. So it closes when the person leaves, and opens again if they come back. An agent for one organization sees nothing of another.
 - Keys and connections belong to the person, in all their organizations.
-- An open stream is checked again every ten seconds.
+- An open stream and a running turn are checked again every ten seconds. A turn ends when its person may not open the conversation any more.
 - A cookie changes something only when the request says that it comes from our own address.
 
 **Other products.** The gateway asks Agent Access for a pass before each request to a product, and adds it on the way out. A pass is good for ten minutes, and for one product. So a conversation can go on for days, no harness ever holds a pass, and taking back the permission works within minutes. The address of a product comes from Agent Access, so it may be on a private network.

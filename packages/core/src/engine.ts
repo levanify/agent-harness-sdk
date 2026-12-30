@@ -46,6 +46,11 @@ export type EngineOptions = {
   /** The MCP servers this conversation's owner has connected, with their secrets. */
   mcpServers?(conversation: Conversation): Promise<readonly McpServer[]>;
   /**
+   * Whether its owner may still use this conversation. Asked while a turn runs, and a no ends the turn.
+   * When it throws, nobody knows, and the turn goes on.
+   */
+  mayGoOn?(conversation: Conversation): Promise<boolean>;
+  /**
    * Holds what a turn may cost before it starts, or throws to refuse it. Undefined for one that costs
    * nothing. A turn that a crash cuts off is never settled, so what is held has to end by itself.
    */
@@ -80,6 +85,9 @@ const defaults: Limits = {
 };
 
 const nothing: Usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+
+/** Between two looks at whether the owner of a running turn is still there. */
+const OWNER_CHECK_MS = 10_000;
 
 /** Conversations in one page of a list. */
 const PAGE = 200;
@@ -382,6 +390,7 @@ export class Engine {
     let outcome: TurnOutcome;
     /** Set when we know exactly what the native session has seen. */
     let seen: Pick<Binding, "sessionId" | "fingerprint"> | undefined;
+    const watch = this.#watchOwner(turn);
     try {
       const binding = await store.getBinding(conversation.id, harness.id);
       turn.log({ type: "turn.started", harness: harness.id, model, ...(effort && { effort }) });
@@ -444,6 +453,7 @@ export class Engine {
     } catch (error) {
       outcome = { result: stopResult(turn.stopReason) ?? failure(error), usage: null };
     }
+    clearInterval(watch);
 
     const result = stopResult(turn.stopReason) ?? outcome.result;
     if (result.status === "failed") await this.#sessions.close(conversation.id);
@@ -459,6 +469,16 @@ export class Engine {
       // The next message does not wait for it.
       if (settle) this.#settled(settle(outcome.usage ?? (turn.began ? null : nothing)));
     }
+  }
+
+  #watchOwner(turn: Turn) {
+    const look = async () => {
+      const may = await this.#options.mayGoOn?.(turn.conversation).catch(() => true);
+      if (may === false) turn.stop("left");
+    };
+    // At once too, so that `mayGoOn` hears of the owner while they are there.
+    void look();
+    return setInterval(() => void look(), OWNER_CHECK_MS);
   }
 
   /** Undefined when we cannot tell what the session has seen: it did not stop, or not start. */

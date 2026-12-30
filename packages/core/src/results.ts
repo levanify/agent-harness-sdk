@@ -3,7 +3,7 @@ import { HarnessError } from "./errors.ts";
 
 /** How a turn ended that did not end by itself, in the words that the user reads. */
 
-export type StopReason = "user" | "silent" | "too_long" | "shutdown" | "unsaved";
+export type StopReason = "user" | "silent" | "too_long" | "shutdown" | "unsaved" | "left";
 
 export const unsaved: TurnResult = {
   status: "failed",
@@ -34,6 +34,12 @@ export function stopResult(reason: StopReason | undefined): TurnResult | undefin
       };
     case "unsaved":
       return unsaved;
+    case "left":
+      return {
+        status: "failed",
+        code: "harness",
+        message: "It was stopped, because its owner may no longer use this conversation.",
+      };
   }
 }
 

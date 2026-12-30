@@ -61,6 +61,21 @@ export function needPerson(who: Who): void {
 export const mayOpen = (who: Who, conversation: Conversation) =>
   (who.principals as string[]).includes(conversation.owner);
 
+/**
+ * The same rule for a turn that goes on without a request. An app that this is part of may have no list
+ * of its people. Then it knows nobody, so only somebody whom it knew before can be gone.
+ */
+export function stillThere(people: People) {
+  const known = new Set<string>();
+  return async (conversation: Conversation): Promise<boolean> => {
+    const { person } = conversation;
+    const who = await people.identity(person);
+    if (!who) return people.kind === "host" && !known.has(person);
+    known.add(person);
+    return mayOpen(who, conversation);
+  };
+}
+
 export function ownerFor(who: Who, asked: string | null | undefined): Owner {
   const { person, organizations } = who;
   if (asked === undefined && organizations.length > 1) {
