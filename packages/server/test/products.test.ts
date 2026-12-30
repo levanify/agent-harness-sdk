@@ -1,5 +1,7 @@
 import { createServer } from "node:http";
+import { AccessError } from "@agent-access/client";
 import { describe, expect, it, vi } from "vitest";
+import { connectedProducts } from "../src/products.ts";
 import { cookies, follow, key, model, ORIGIN, people, restart, server } from "./support.ts";
 
 describe("products of the same people", () => {
@@ -113,5 +115,41 @@ describe("products of the same people", () => {
     expect(await refused.text()).toContain("Whiteboard");
     expect(boards.asked).toHaveLength(1);
     boards.stop();
+  });
+
+  it("goes on for a minute while Agent Access is away, and never after a clear no", async () => {
+    const acme = people.organization("Acme");
+    const { id: person } = people.person("mia", acme);
+    const url = "https://boards.example/mcp";
+    people.project("Whiteboard", url);
+    people.letIn(person, url, acme);
+    const [board] = await connectedProducts(people, { person, organization: acme });
+    const works = async () => (await board?.pass?.())?.authorization;
+    const { passes } = people;
+    if (!passes) throw new Error();
+    const { reachable } = passes;
+    const away = async () => {
+      throw new AccessError("upstream", "Agent Access cannot be reached.");
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      expect(await works()).toBe(`Bearer pass-of-${person}`);
+      passes.reachable = away;
+      vi.advanceTimersByTime(59_000);
+      expect(await works()).toBe(`Bearer pass-of-${person}`);
+      // An answer that was only remembered makes it last no longer.
+      vi.advanceTimersByTime(2_000);
+      await expect(works()).rejects.toThrow("cannot be reached");
+
+      passes.reachable = reachable;
+      expect(await works()).toBe(`Bearer pass-of-${person}`);
+      people.letIn(person, url, people.organization("Other"));
+      await expect(works()).rejects.toThrow("does not let us use Whiteboard any more");
+      // What was good before the no counts no more.
+      passes.reachable = away;
+      await expect(works()).rejects.toThrow();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
