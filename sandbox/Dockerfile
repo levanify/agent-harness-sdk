@@ -1,14 +1,14 @@
 # The harnesses and the worker that drives them. Build it yourself with `pnpm build-sandbox`:
 # Claude Code's licence does not let us publish an image that contains it.
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends bash ca-certificates git python3 ripgrep \
-  && rm -rf /var/lib/apt/lists/* \
-  && corepack enable
+  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
 COPY packages/core/package.json packages/core/
 COPY packages/harnesses/package.json packages/harnesses/
 RUN pnpm install --frozen-lockfile --prod --filter @levanify/harness-adapters...

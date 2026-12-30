@@ -12,7 +12,7 @@ Version 0.1. Read [what is tested and what is not](#what-is-tested-and-what-is-n
 
 ## Start
 
-You need Node 22.18 or later and pnpm.
+You need Node 26 and pnpm.
 
 ```bash
 pnpm install && pnpm install-antigravity

@@ -35,6 +35,6 @@
     "directory": "packages/harnesses"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=26"
   }
 }

@@ -32,6 +32,6 @@
     "directory": "packages/core"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=26"
   }
 }
