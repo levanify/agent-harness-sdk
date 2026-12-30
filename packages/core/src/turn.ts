@@ -197,6 +197,7 @@ export class Turn implements TurnContext {
     // Last, because the harness must get its answer even when this cannot be saved.
     if (waiting.request.type === "approval" && isLasting(answer)) {
       const scope = scopeOf(waiting.request, this.servers);
+      if (scope === undefined) return;
       const allowed = [...new Set([...this.conversation.allowed, scope])];
       this.conversation.allowed = allowed;
       await this.#store.updateConversation(this.conversation.id, { allowed });

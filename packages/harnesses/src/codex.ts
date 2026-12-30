@@ -207,7 +207,8 @@ class CodexSession implements HarnessSession {
     switch (asked?.type) {
       case "item/commandExecution/requestApproval": {
         const { command, cwd, reason } = asked.value;
-        const input = { command, cwd };
+        // It can leave the command out. Then there is nothing that could be allowed for good.
+        const input = command === undefined ? undefined : { command, cwd };
         const allowed = await approve({ kind: "command", name: "shell", input }, reason);
         return { decision: allowed ? "accept" : "decline" };
       }

@@ -1,7 +1,10 @@
 import type { Conversation, McpServer, ToolCall } from "./contracts.ts";
 
-/** What "allow for this conversation" covers: one MCP tool, one exact command, or file edits. */
-export function scopeOf(call: ToolCall, servers: readonly McpServer[]): string {
+/**
+ * What "allow for this conversation" covers: one MCP tool, one exact command, or file edits. Undefined
+ * for a command that nobody has named: that can only be allowed once.
+ */
+export function scopeOf(call: ToolCall, servers: readonly McpServer[]): string | undefined {
   switch (call.kind) {
     case "mcp": {
       // With its address: later, another server may have the same name.
@@ -9,7 +12,7 @@ export function scopeOf(call: ToolCall, servers: readonly McpServer[]): string {
       return `mcp:${JSON.stringify([call.server, server?.url, call.name, ...(server?.capabilities ? [server.capabilities] : [])])}`;
     }
     case "command":
-      return `command:${JSON.stringify(call.input)}`;
+      return call.input === undefined ? undefined : `command:${JSON.stringify(call.input)}`;
     case "edit":
       return "edit";
     case "other":
@@ -28,7 +31,8 @@ export function isAllowed(
     const server = servers.find((candidate) => candidate.name === call.server);
     if (server?.trusted) return true;
   }
-  return conversation.allowed.includes(scopeOf(call, servers));
+  const scope = scopeOf(call, servers);
+  return scope !== undefined && conversation.allowed.includes(scope);
 }
 
 /** What a person reads when they are asked. */
