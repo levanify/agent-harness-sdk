@@ -111,7 +111,12 @@ export async function createHarnessServer(options: ServerOptions) {
         if (!conversation.connections?.includes("agent-kit")) return [];
         return connectedProducts(people, conversation, options.kit);
       }
-      const own = vault.connections(conversation.person);
+      const { person } = conversation;
+      const own = vault.connections(person).map((one) => ({
+        ...one,
+        connected: () =>
+          vault.connections(person).some(({ name, url }) => name === one.name && url === one.url),
+      }));
       const products = await connectedProducts(people, conversation);
       // Whoever gave a connection the name of a product means the connection.
       return [...own, ...products.filter(({ name }) => own.every((one) => one.name !== name))];

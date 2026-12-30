@@ -40,7 +40,10 @@ export type Product = {
 
 /** Secrets go in and are never shown again. */
 export type SavedKey = { type: ApiKey["type"]; hint: string; baseUrl?: string; region?: string };
-export type NewConnection = Omit<McpServer, "name" | "pass" | "capabilities" | "discover">;
+export type NewConnection = Omit<
+  McpServer,
+  "name" | "pass" | "connected" | "capabilities" | "discover"
+>;
 /** Of the headers, only their names. */
 export type SavedConnection = { name: string; url: string; headers: string[]; trusted: boolean };
 

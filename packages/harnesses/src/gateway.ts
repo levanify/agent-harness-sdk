@@ -17,6 +17,7 @@ type Upstream = {
   headers: Record<string, string>;
   /** Headers that are good for minutes only. */
   pass?: McpServer["pass"];
+  connected?: McpServer["connected"];
   /** `METHOD /path` under `base` that a turn needs. Null for an MCP server, which has one address. */
   paths: RegExp | null;
 };
@@ -47,6 +48,8 @@ export async function startGateway(options: GatewayOptions = {}): Promise<Runnin
     const upstream = grants.get(token)?.get(name);
     const target = upstream && targetOf(upstream, request.method ?? "", rest);
     if (!target) return refuse(response, 404, "Not available through this gateway.");
+    if (upstream.connected?.() === false)
+      return refuse(response, 403, "The user has removed or changed this connection.");
     let passed: Record<string, string> | undefined;
     try {
       passed = await upstream.pass?.();
@@ -88,6 +91,7 @@ export async function startGateway(options: GatewayOptions = {}): Promise<Runnin
         upstreams.set(`mcp-${server.name}`, {
           ...{ base, headers: server.headers ?? {}, paths: null },
           ...(server.pass && { pass: server.pass }),
+          ...(server.connected && { connected: server.connected }),
         });
       }
       grants.set(token, upstreams);

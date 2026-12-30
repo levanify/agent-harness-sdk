@@ -51,6 +51,8 @@ export type McpServer = {
    * `HarnessError` when the key is not given any more.
    */
   pass?: () => Promise<Record<string, string>>;
+  /** Whether the person still has it. Asked before every request. Without it, they do. */
+  connected?: () => boolean;
   /** An operator-supplied digest of authorized tools. It contains no headers or bearer material. */
   capabilities?: string;
   /** Called once per selected connection before a turn, including resumed turns. */
