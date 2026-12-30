@@ -138,7 +138,7 @@ importers:
 packages:
 
   '@agent-access/client@file:vendor/agent-access-client-0.3.0.tgz':
-    resolution: {integrity: sha512-gVVUZRF0EyBNkLefNdzpp1e2NZOjGHLC+GbevPYm9oSS12te41QB8N2qTMfuqCokqY+T2/xjivlcZhoKEMjHGg==, tarball: file:vendor/agent-access-client-0.3.0.tgz}
+    resolution: {integrity: sha512-6XjXEjbD81FsNDtFKkz92wsDPwJPiGt06gP780Nq04aQSawNTZFv3eDr5hZnCiPa+uXY4W8KxIksemjxP8pmSw==, tarball: file:vendor/agent-access-client-0.3.0.tgz}
     version: 0.3.0
 
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.357':
