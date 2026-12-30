@@ -107,12 +107,12 @@ describe("a turn", () => {
       await turn.question([]);
       return completed;
     });
-    const { engine } = engineWith([harness], { silentTurnMs: 20 });
+    const { engine } = engineWith([harness], { silentTurnMs: 500 });
     const { id } = await engine.createConversation(me);
     await engine.send(id, { ...claude, text: "hi" });
     const opened = (await until(engine, id, "request.opened")).at(-1);
     if (opened?.type !== "request.opened") throw new Error("Expected a question.");
-    await new Promise((done) => setTimeout(done, 80));
+    await new Promise((done) => setTimeout(done, 1_200));
     await engine.answer(id, opened.request.id, { type: "question", answers: {} });
     expect((await until(engine, id, "turn.ended")).at(-1)).toMatchObject({
       result: { status: "completed" },
