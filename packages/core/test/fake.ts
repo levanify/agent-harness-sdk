@@ -135,3 +135,6 @@ export const echo = () =>
     say(turn, `echo ${prompt.split("\n").at(-1)}`);
     return completed;
   });
+
+/** For checks with random input: a few cases each time, and many at night with `RANDOM_RUNS=50`. */
+export const cases = (few: number) => ({ numRuns: few * Number(process.env.RANDOM_RUNS ?? 1) });
