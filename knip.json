@@ -1,14 +1,19 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreDependencies": ["react"],
-  "ignoreBinaries": ["agy"],
+  "ignoreDependencies": [
+    "react"
+  ],
+  "ignoreBinaries": [
+    "agy"
+  ],
   "workspaces": {
-    ".": {
-      "entry": ["scripts/standard.mjs"]
-    },
     "packages/harnesses": {
-      "entry": ["src/sandbox/worker.ts"],
-      "ignoreDependencies": ["@openai/codex"]
+      "entry": [
+        "src/sandbox/worker.ts"
+      ],
+      "ignoreDependencies": [
+        "@openai/codex"
+      ]
     }
   }
 }

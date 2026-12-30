@@ -12,13 +12,15 @@
     "build-sandbox": "docker build -f sandbox/Dockerfile -t agent-harness-sandbox .",
     "start": "node --env-file-if-exists=.env packages/server/src/main.ts",
     "chat": "pnpm --filter @levanify/harness-example-chat dev",
+    "package": "scripts/package.sh",
     "build": "pnpm --filter './packages/*' build",
+    "standard": "node scripts/standard.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome check --error-on-warnings . && knip",
     "format": "biome check --write .",
     "test": "vitest run",
     "test:sandbox": "pnpm build-sandbox && HARNESS_TEST_SANDBOX=1 vitest run packages/harnesses/test/sandbox",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm standard && pnpm lint && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

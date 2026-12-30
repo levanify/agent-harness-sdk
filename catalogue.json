@@ -1,0 +1,328 @@
+{
+  "endpoints": {
+    "GET /health": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "GET /v1/me": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "GET /v1/models": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "GET /v1/products": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else",
+      "packages/server/test/products.test.ts: can be used in conversations for the organization that the person allowed it for"
+    ],
+    "GET /v1/keys": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "PUT /v1/keys": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else",
+      "packages/server/test/server.test.ts: never shows a stored secret, nor writes it down readable",
+      "packages/server/test/server.test.ts: refuses a key or header that cannot be sent"
+    ],
+    "DELETE /v1/keys/:type": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "GET /v1/connections": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "PUT /v1/connections/:name": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else",
+      "packages/server/test/server.test.ts: refuses addresses inside the network",
+      "packages/server/test/products.test.ts: pins Kit by URL, including after the user chooses another organization"
+    ],
+    "DELETE /v1/connections/:name": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "GET /v1/conversations": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else",
+      "packages/server/test/server.test.ts: lists all of a user's conversations, a page at a time"
+    ],
+    "POST /v1/conversations": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else",
+      "packages/server/test/endpoints.test.ts: creates one conversation for each request, with what it was given",
+      "packages/server/test/people.test.ts: starts a conversation for one organization, and closes it when the person leaves"
+    ],
+    "GET /v1/conversations/:id": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "PATCH /v1/conversations/:id": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "DELETE /v1/conversations/:id": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "POST /v1/conversations/:id/messages": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else",
+      "packages/server/test/server.test.ts: refuses what is not an image, too many and too large"
+    ],
+    "GET /v1/conversations/:id/images/:image": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else",
+      "packages/server/test/server.test.ts: keeps images with the conversation, for its owner only"
+    ],
+    "POST /v1/conversations/:id/interrupt": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "POST /v1/conversations/:id/requests/:request": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "GET /v1/conversations/:id/events": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else",
+      "packages/server/test/server.test.ts: carries on after a cut connection, without gaps or repeats",
+      "packages/server/test/people.test.ts: cuts off whoever follows a conversation once they may not see it"
+    ]
+  },
+  "functions": {
+    "harness-core: Engine": [
+      "packages/core/test/random.test.ts: keeps a whole log and runs nothing unasked, in whatever order things happen"
+    ],
+    "harness-core: Engine.recover": [
+      "packages/core/test/trouble.test.ts: ends the turn that was running and drops the session it may have changed",
+      "packages/core/test/engine.test.ts: shows nothing as running in a turn that a restart ended"
+    ],
+    "harness-core: Engine.createConversation": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/core/test/trouble.test.ts: does not run an old workspace conversation once the operator took the sandbox away"
+    ],
+    "harness-core: Engine.getConversation": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for"
+    ],
+    "harness-core: Engine.listConversations": [
+      "packages/server/test/server.test.ts: lists all of a user's conversations, a page at a time"
+    ],
+    "harness-core: Engine.updateConversation": [
+      "packages/core/test/approvals.test.ts: after a change of the %s, what was allowed is kept: %s"
+    ],
+    "harness-core: Engine.deleteConversation": [
+      "packages/core/test/trouble.test.ts: does not let a message in while the conversation is being deleted",
+      "packages/core/test/trouble.test.ts: deletes the files before the conversation, so that the user can try again"
+    ],
+    "harness-core: Engine.send": [
+      "packages/core/test/engine.test.ts: refuses a second message until the first is answered",
+      "packages/core/test/engine.test.ts: refuses what it cannot run, before anything is logged"
+    ],
+    "harness-core: Engine.answer": [
+      "packages/core/test/approvals.test.ts: lets only one answer through",
+      "packages/core/test/approvals.test.ts: with approval $approval and $tools tools, a call of kind $kind that is answered with $answer"
+    ],
+    "harness-core: Engine.interrupt": [
+      "packages/core/test/trouble.test.ts: is not lost between the start of the process and the prompt"
+    ],
+    "harness-core: Engine.image": [
+      "packages/server/test/server.test.ts: keeps images with the conversation, for its owner only"
+    ],
+    "harness-core: Engine.idle": [
+      "packages/core/test/trouble.test.ts: has ended before its session and folder are used again"
+    ],
+    "harness-core: Engine.events": [
+      "packages/core/test/engine.test.ts: shows the same to someone who joins in the middle as to someone who was there"
+    ],
+    "harness-core: Engine.close": [
+      "packages/core/test/rules.test.ts: starts no turn for a message that was still on its way when the server closed"
+    ],
+    "harness-core: HarnessError": ["packages/server/test/server.test.ts: explains a bad request"],
+    "harness-core: SessionLost": [
+      "packages/core/test/engine.test.ts: starts a fresh session with everything when the key, instructions or session change"
+    ],
+    "harness-core: isLogEvent": [
+      "packages/server/test/server.test.ts: carries on after a cut connection, without gaps or repeats"
+    ],
+    "harness-core: memoryStore": [
+      "packages/core/test/store-contract.ts: keeps a conversation, and changes only what it is told to",
+      "packages/server/test/sqlite.test.ts: does the same as the store in memory, whatever is asked of it"
+    ],
+    "harness-core: effortFor": [
+      "packages/core/test/random.test.ts: never asks a model for more effort than was asked for, or than it has"
+    ],
+    "harness-core: modelFor": [
+      "packages/core/test/models.test.ts: runs %s in its own lab's harness",
+      "packages/core/test/models.test.ts: names no harness for a model it does not know"
+    ],
+    "harness-core: applyEvent": [
+      "packages/core/test/random.test.ts: shows the same however often a client connects again, and wherever it was cut off"
+    ],
+    "harness-adapters: claudeHarness": [
+      "packages/harnesses/test/conformance.ts: streams a reply and reports usage",
+      "packages/harnesses/test/conformance.ts: does not do a declined %s",
+      "packages/harnesses/test/conformance.ts: asks nobody in a conversation that allows everything",
+      "packages/harnesses/test/conformance.ts: asks before an MCP tool, runs it with the real token and shows the result",
+      "packages/harnesses/test/conformance.ts: leaves no real key or token in the files of the harness",
+      "packages/harnesses/test/claude.test.ts: offers no background commands, whose replies would be taken for the next turn's"
+    ],
+    "harness-adapters: codexHarness": [
+      "packages/harnesses/test/conformance.ts: streams a reply and reports usage",
+      "packages/harnesses/test/conformance.ts: does not do a declined %s",
+      "packages/harnesses/test/conformance.ts: asks nobody in a conversation that allows everything",
+      "packages/harnesses/test/conformance.ts: asks before an MCP tool, runs it with the real token and shows the result",
+      "packages/harnesses/test/conformance.ts: leaves no real key or token in the files of the harness",
+      "packages/harnesses/test/codex-only.ts: does not take the end of a sub-agent for the end of the turn"
+    ],
+    "harness-adapters: antigravityHarness": [
+      "packages/harnesses/test/conformance.ts: streams a reply and reports usage",
+      "packages/harnesses/test/conformance.ts: does not do a declined %s",
+      "packages/harnesses/test/conformance.ts: asks nobody in a conversation that allows everything",
+      "packages/harnesses/test/conformance.ts: asks before an MCP tool, runs it with the real token and shows the result",
+      "packages/harnesses/test/conformance.ts: leaves no real key or token in the files of the harness"
+    ],
+    "harness-adapters: localHarnesses": [
+      "packages/harnesses/test/local.test.ts: offers the harnesses that this machine has, and never a login inside a sandbox"
+    ],
+    "harness-adapters: localFolders": [
+      "packages/harnesses/test/local.test.ts: gives each conversation folders of its own, for this user only, and keeps what is in them",
+      "packages/harnesses/test/local.test.ts: opens and removes nothing for %j, which is no conversation"
+    ],
+    "harness-adapters: startGateway": [
+      "packages/harnesses/test/gateway.test.ts: adds the real key and drops what the harness sent",
+      "packages/harnesses/test/gateway.test.ts: reaches nothing but the paths a harness needs, however an address is written",
+      "packages/harnesses/test/gateway.test.ts: gives the addresses of one session nothing of another"
+    ],
+    "harness-adapters: dockerSandbox": [
+      "packages/harnesses/test/sandbox/isolation.test.ts: has no network, no privileges and a read-only system",
+      "packages/harnesses/test/sandbox/isolation.test.ts: sees the files of no other conversation, and leaves nothing behind for one"
+    ],
+    "harness-adapters: sandboxed": [
+      "packages/harnesses/test/tunnel.test.ts: lets nobody in the sandbox speak for the user",
+      "packages/harnesses/test/sandbox/isolation.test.ts: cannot reach anything else through the gateway"
+    ],
+    "harness-server: createApp": [
+      "packages/server/test/endpoints.test.ts: has an example of every endpoint",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
+    "harness-server: createHarnessServer": [
+      "packages/server/test/server.test.ts: runs a turn and streams it",
+      "packages/server/test/server.test.ts: refuses to start with a key that is too short, or with a sandbox and a login"
+    ],
+    "harness-server: createVault": [
+      "packages/server/test/sqlite.test.ts: gives no secret to another owner, name or master key, even when rows are swapped"
+    ],
+    "harness-server: openDatabase": [
+      "packages/server/test/sqlite.test.ts: reads what released versions wrote, and ends with the same tables as a new database",
+      "packages/server/test/sqlite.test.ts: does not touch a database that a newer version has written"
+    ],
+    "harness-server: projectOf": [
+      "packages/server/test/people.test.ts: signs in people of the app it is part of, also from the app's own pages"
+    ],
+    "harness-server: sqliteStore": [
+      "packages/core/test/store-contract.ts: numbers each conversation's events from 1, also when many come at once",
+      "packages/server/test/sqlite.test.ts: does the same as the store in memory, whatever is asked of it"
+    ],
+    "harness-client: createHarnessClient": [
+      "packages/client/test/client.test.ts: replaces a token that ran out, also right after the server was away"
+    ],
+    "harness-client: HarnessClientError": [
+      "packages/client/test/client.test.ts: has an error to show when something other than our server answers"
+    ],
+    "harness-client: applyEvent": [
+      "packages/core/test/random.test.ts: shows the same however often a client connects again, and wherever it was cut off"
+    ],
+    "harness-client: imageFrom": [
+      "examples/chat/test/chat.test.ts: sends an image in a size that every model takes, and shows it",
+      "examples/chat/test/chat.test.ts: says so when a file is not an image"
+    ],
+    "harness-client/react: useConversation": [
+      "examples/chat/test/chat.test.ts: shows a conversation as it happens, and again after a reload",
+      "examples/chat/test/chat.test.ts: shows one conversation at a time",
+      "examples/chat/test/chat.test.ts: says so when a conversation is gone"
+    ],
+    "harness-client/react: useImage": [
+      "examples/chat/test/chat.test.ts: sends an image in a size that every model takes, and shows it"
+    ],
+    "harness-client: createHarnessClient().me": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().models": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().keys": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().putKey": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().removeKey": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().connections": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().putConnection": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().removeConnection": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().products": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().conversations": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().createConversation": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().conversation": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().updateConversation": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().deleteConversation": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().send": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().answer": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().image": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().interrupt": [
+      "packages/server/test/client.test.ts: client.%s does what it says"
+    ],
+    "harness-client: createHarnessClient().events": [
+      "packages/server/test/client.test.ts: client.%s does what it says",
+      "packages/client/test/client.test.ts: carries on where a lost connection ended",
+      "packages/client/test/client.test.ts: reads events that arrive in pieces, even within a letter"
+    ]
+  },
+  "commands": {
+    "pnpm start": [
+      "packages/server/test/main.test.ts: starts on this computer with a key that it makes once, and stops when asked",
+      "packages/server/test/main.test.ts: does not start with %s, and says why"
+    ],
+    "pnpm chat": [
+      "examples/chat/test/chat.test.ts: shows a conversation as it happens, and again after a reload"
+    ],
+    "pnpm install-antigravity": [
+      "packages/harnesses/test/install-antigravity.test.ts: leaves a program alone that is already there",
+      "packages/harnesses/test/conformance.ts: streams a reply and reports usage"
+    ],
+    "pnpm build-sandbox": [
+      "packages/harnesses/test/sandbox/isolation.test.ts: has no network, no privileges and a read-only system",
+      "packages/harnesses/test/conformance.ts: runs shell commands in the workspace only when it has one, without any real key"
+    ]
+  }
+}
