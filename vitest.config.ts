@@ -16,7 +16,7 @@ if (leaveOut && !HARNESS_TEST_SANDBOX)
 
 export default defineConfig({
   test: {
-    include: ["packages/*/test/**/*.test.ts"],
+    include: ["{packages,examples}/*/test/**/*.test.ts"],
     exclude: [...(HARNESS_TEST_SANDBOX ? [] : [inDocker]), ...(leaveOut ? programs : [])],
     // The adapters' tests start real harness programs.
     testTimeout: 60_000,

@@ -17,6 +17,8 @@
     "remark-gfm": "4.0.1"
   },
   "devDependencies": {
+    "@agent-access/client": "file:../../vendor/agent-access-client-0.3.0.tgz",
+    "@levanify/harness-server": "workspace:*",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.4.0",
