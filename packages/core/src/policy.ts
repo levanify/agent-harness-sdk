@@ -5,8 +5,8 @@ export function scopeOf(call: ToolCall, servers: readonly McpServer[]): string {
   switch (call.kind) {
     case "mcp": {
       // With its address: later, another server may have the same name.
-      const url = servers.find(({ name }) => name === call.server)?.url;
-      return `mcp:${JSON.stringify([call.server, url, call.name])}`;
+      const server = servers.find(({ name }) => name === call.server);
+      return `mcp:${JSON.stringify([call.server, server?.url, call.name, ...(server?.capabilities ? [server.capabilities] : [])])}`;
     }
     case "command":
       return `command:${JSON.stringify(call.input)}`;

@@ -560,7 +560,7 @@ describe("products of the same people", () => {
       people.takeBack(user.id, kit.url);
       people.letIn(user.id, kit.url, other);
       expect((await call()).status).toBe(403);
-      expect(kit.asked).toHaveLength(1);
+      expect(kit.asked).toHaveLength(2);
     } finally {
       kit.stop();
     }

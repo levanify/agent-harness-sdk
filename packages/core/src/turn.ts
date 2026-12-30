@@ -34,7 +34,8 @@ class TurnStopped extends Error {
 export const unsaved: TurnResult = {
   status: "failed",
   code: "harness",
-  message: "The conversation could not be saved. Send the message again.",
+  message:
+    "The conversation could not be saved. Check product history before retrying any changes.",
 };
 
 const isLasting = (answer: Answer) =>
@@ -44,6 +45,13 @@ const isLasting = (answer: Answer) =>
  * One turn's events, in one order. Whatever a harness does or leaves undone, the log ends with
  * every item completed, every request resolved and exactly one `turn.ended`.
  */
+export type ApprovalRecord = {
+  organization: string | null;
+  turn: string;
+  kind: ToolCall["kind"];
+  decision: "policy" | "allow" | "deny";
+  managed: boolean;
+};
 export class Turn implements TurnContext {
   readonly id: string;
   /** Items as clients have seen them. */
@@ -70,6 +78,7 @@ export class Turn implements TurnContext {
   readonly #store: Store;
   readonly #publish: (event: HarnessEvent) => void;
   readonly #silentMs: number;
+  readonly #audit: ((entry: ApprovalRecord) => void) | undefined;
 
   constructor(
     id: string,
@@ -78,8 +87,10 @@ export class Turn implements TurnContext {
     store: Store,
     publish: (event: HarnessEvent) => void,
     limits: { silentTurnMs: number; turnMs: number },
+    audit?: (entry: ApprovalRecord) => void,
   ) {
     this.id = id;
+    this.#audit = audit;
     this.conversation = conversation;
     this.servers = servers;
     this.#store = store;
@@ -128,9 +139,24 @@ export class Turn implements TurnContext {
   }
 
   async approve(call: ToolCall, reason?: string): Promise<boolean> {
+    const record = (decision: ApprovalRecord["decision"]) => {
+      try {
+        this.#audit?.({
+          organization: this.conversation.organization,
+          turn: this.id,
+          kind: call.kind,
+          decision,
+          managed:
+            call.kind === "mcp" && this.servers.some((s) => s.name === call.server && !!s.discover),
+        });
+      } catch {
+        this.notice("The approval observer is unavailable.");
+      }
+      return decision !== "deny";
+    };
     if (!this.#over && isAllowed(call, this.conversation, this.servers)) {
       this.#heard();
-      return true;
+      return record("policy");
     }
     const id = crypto.randomUUID();
     const answer = await this.#ask({
@@ -139,7 +165,7 @@ export class Turn implements TurnContext {
       title: reason || titleOf(call),
       ...call,
     });
-    return answer.type === "approval" && answer.decision !== "deny";
+    return record(answer.type === "approval" && answer.decision !== "deny" ? "allow" : "deny");
   }
 
   async question(questions: Question[]): Promise<Answers> {

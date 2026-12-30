@@ -273,6 +273,7 @@ export function createApp(options: AppOptions) {
   app.post("/v1/conversations", async (c) => {
     const { organization, ...settings } = await read(c.req.raw, NewBody);
     const owner = ownerFor(c.get("who"), organization);
+    if (options.kit && settings.connections === undefined) settings.connections = ["agent-kit"];
     return c.json(shown(await engine.createConversation(owner, settings)), 201);
   });
   app.get("/v1/conversations/:id", (c) => c.json(shown(c.get("conversation"))));
