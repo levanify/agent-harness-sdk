@@ -1,0 +1,10 @@
+# v0.4.0 · Asks again when it should
+
+- A conversation uses a product, such as Whiteboard, only while the product works for the organization of that conversation. Before, a running conversation went on when you allowed the product for another of your organizations, and could show it what was said for the first.
+- When Codex does not say which command it wants to run, you are asked each time. Before, **Allow in this conversation** for one such command also allowed the next ones.
+- The example chat shows the name of a new conversation also when its answer comes at once.
+- Every release has the packages as files, with the client of Agent Access that the server needs.
+- The server and the sandbox image need Node 26. Build the image again with `pnpm build-sandbox`.
+- The API, the settings and the database are the same as in v0.3.0.
+
+To upgrade, stop the server, copy its data folder, install the new version and start it again. Going back to v0.3.0 needs no change to the data.
