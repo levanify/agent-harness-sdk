@@ -137,7 +137,7 @@ for (const path of ours.filter((path) => /(^|\/)[^/]*Dockerfile[^/]*$|^\.github\
 
 // An agent waits for these, so they are short. What takes longer runs at night.
 const MINUTES = 10;
-for (const [path, text] of workflows.filter(([, text]) => /^\s*(- )?["']?pull_request\b/m.test(text) || /^on:.*\bpull_request\b/m.test(text))) {
+for (const [path, text] of workflows.filter(([, text]) => /^[ \t]*(- )?["']?pull_request\b/m.test(text) || /^on:.*\bpull_request\b/m.test(text))) {
   if (!/cancel-in-progress:/.test(text)) report("ci", path, "Add `concurrency` with `cancel-in-progress`, so that a new push ends the older run.");
   for (const job of (text.split(/^jobs:\s*$/m)[1] ?? "").split(/^(?= {2}[\w-]+:\s*$)/m).filter((part) => /^ {4}runs-on:/m.test(part))) {
     const minutes = Number(/^ {4}timeout-minutes:\s*(\d+)/m.exec(job)?.[1] ?? 360);
@@ -306,7 +306,7 @@ if (process.argv.includes("--prove") || (judge === root && !problems.length && c
       let failed = false;
       try {
         for (const { path, code: text } of left) writeFileSync(at(path), text);
-        const { status, stdout, stderr } = spawnSync(manager, ["run", by], { cwd: root, encoding: "utf8", maxBuffer: 1e9, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" } });
+        const { status, stdout, stderr } = spawnSync(manager, ["run", by], { cwd: root, encoding: "utf8", maxBuffer: 1e9, timeout: 300_000, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" } });
         output = stdout + stderr;
         failed = status !== 0;
       } finally {
