@@ -8,7 +8,7 @@ Pick a Claude model and the turn runs in the Claude Agent SDK. Switch to GPT and
 
 There is no home-made agent loop in here. The labs tune their harnesses to their own models, so this runs the real programs and translates between them.
 
-Version 0.1. Read [what is tested and what is not](#what-is-tested-and-what-is-not) before you rely on it.
+Read [what is tested and what is not](#what-is-tested-and-what-is-not) before you rely on it.
 
 ## Start
 
@@ -79,7 +79,24 @@ Messages can have images: `images: [await imageFrom(file)]`. The next model sees
 
 The stream picks up where it was after a lost connection or a reload. The [example chat](examples/chat/src) is a complete client in about 700 lines.
 
-To run it inside your own Node server, use `createHarnessServer` from `@levanify/harness-server`, or `Engine` from `@levanify/harness-core` with your own storage. The packages are not on npm yet. `pnpm build` and `pnpm pack` in each package make files you can install.
+To run it inside your own Node server, use `createHarnessServer` from `@levanify/harness-server`, or `Engine` from `@levanify/harness-core` with your own storage. The packages are not on npm yet. Each [release](https://github.com/levanify/agent-harness-sdk/releases) has them as files. They need each other, so tell pnpm where all of them are:
+
+```json
+{
+  "dependencies": {
+    "@agent-access/client": "file:files/agent-access-client-0.3.0.tgz",
+    "@levanify/harness-server": "file:files/levanify-harness-server-0.4.0.tgz",
+    "@levanify/harness-client": "file:files/levanify-harness-client-0.4.0.tgz"
+  },
+  "pnpm": {
+    "overrides": {
+      "@agent-access/client": "file:files/agent-access-client-0.3.0.tgz",
+      "@levanify/harness-core": "file:files/levanify-harness-core-0.4.0.tgz",
+      "@levanify/harness-adapters": "file:files/levanify-harness-adapters-0.4.0.tgz"
+    }
+  }
+}
+```
 
 ## People, organizations and credits
 
@@ -201,12 +218,13 @@ Another sandbox (E2B, Modal, AgentCore and so on) fits if it can run the image a
 
 |                                                                      |                                                                                                                                                                                                                                                                                                                                           |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real Claude, Codex and Antigravity programs against a scripted model | 25 shared cases each: streaming, exact token counts, images, tools, file changes, approvals, questions, failed tools, slow and missing servers, a broken connection, rate limits, stopping at every point, resume, lost session, killed process, wrong key, no secrets left on disk. Three more for what only Codex does                  |
-| The same cases inside Docker                                         | Yes, plus tests of the isolation and of switching between all three. The last full run of these cases was here                                                                                                                                                                                                                            |
+| Real Claude, Codex and Antigravity programs against a scripted model | 28 shared cases each: streaming, exact token counts, images, tools, file changes, approvals and refusals of each kind, questions, failed tools, slow and missing servers, a broken connection, rate limits, stopping at every point, resume, lost session, killed process, wrong key, no secrets left on disk. Three more for what only Codex does                  |
+| The same cases inside Docker                                         | Yes, plus tests of the isolation and of switching between all three. CI runs them for every change                                                                                                                                                                                                                            |
 | Real Office, Sites, Memory and Brain servers                         | Each harness wrote something in each, and all three found it. With real models: Claude and Gemini worked on the same files, site, memory and notes in the workbench. Since the four take their people from the workbench, only a short try with Claude, one call to each, and Office with a Postgres outside Docker                       |
 | **Real models**                                                      | **Claude and Gemini**, with logins: conversations, images, and switching between the two. Codex reached OpenAI but its plan had no quota left. Gemini with an API key uses another Google program, which has only met the scripted model. The adapter for the Gemini login (`agy`) was rewritten after its last real run, so try it first |
 | Agent Access                                                         | A real one, in a browser: signing in, allowing Whiteboard for an organization, and the real Claude program with a scripted model drawing on a board, credits held and settled, and a person removed, who was out within a minute                                                                                                          |
 | Amazon Bedrock                                                       | The requests look right against a stand-in. No call to AWS was made. Claude models only                                                                                                                                                                                                                                                   |
+| The server, its API and the client | Every endpoint as every kind of caller, every method of the client, the program with its settings, and the example chat in a real browser. [catalogue.json](catalogue.json) names the tests of each |
 | Load, several servers                                                | No. One server with SQLite                                                                                                                                                                                                                                                                                                                |
 | Windows                                                              | No. macOS on Apple silicon, and Linux in Docker                                                                                                                                                                                                                                                                                           |
 
@@ -223,6 +241,6 @@ This is what we read on 24 December 2026, not legal advice.
 
 ## Develop
 
-`pnpm check` runs lint, types and tests. `pnpm test:sandbox` builds the image and runs the real programs in Docker. On a Mac that is the only place where they run by default, because they may ask for your keychain. [AGENTS.md](AGENTS.md) has the rules of the code, and [docs/extending.md](docs/extending.md) says how to add a harness, a key, a setting or a database.
+`pnpm check` runs the standard of Agent Kit, lint, types and tests. `pnpm test:sandbox` builds the image and runs the real programs in Docker. On a Mac that is the only place where they run by default, because they may ask for your keychain. [AGENTS.md](AGENTS.md) has the rules of the code, and [docs/extending.md](docs/extending.md) says how to add a harness, a key, a setting or a database.
 
 Apache-2.0. Not affiliated with Anthropic, OpenAI or Google.
