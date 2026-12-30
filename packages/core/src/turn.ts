@@ -19,8 +19,7 @@ import { HarnessError } from "./errors.ts";
 import { withDelta } from "./events.ts";
 import { isAllowed, scopeOf, titleOf } from "./policy.ts";
 import type { Store, TurnContext } from "./ports.ts";
-
-type StopReason = "user" | "silent" | "too_long" | "shutdown" | "unsaved";
+import { type StopReason, unsaved } from "./results.ts";
 
 /** Between tries to save the end of a turn. */
 const RETRY_MS = [100, 500, 2_000, 10_000];
@@ -30,13 +29,6 @@ class TurnStopped extends Error {
     super("The turn was stopped.");
   }
 }
-
-export const unsaved: TurnResult = {
-  status: "failed",
-  code: "harness",
-  message:
-    "The conversation could not be saved. Check product history before retrying any changes.",
-};
 
 const isLasting = (answer: Answer) =>
   answer.type === "approval" && answer.decision === "allow_always";

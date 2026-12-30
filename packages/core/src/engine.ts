@@ -13,7 +13,6 @@ import type {
   Owner,
   ToolAccess,
   TurnOutcome,
-  TurnResult,
   Usage,
 } from "./contracts.ts";
 import { HarnessError } from "./errors.ts";
@@ -32,8 +31,9 @@ import type {
   Settle,
   Store,
 } from "./ports.ts";
+import { failure, stopResult } from "./results.ts";
 import { Sessions } from "./sessions.ts";
-import { type ApprovalRecord, Turn, unsaved } from "./turn.ts";
+import { type ApprovalRecord, Turn } from "./turn.ts";
 
 export type EngineOptions = {
   auditApproval?: (event: ApprovalRecord) => void;
@@ -423,10 +423,10 @@ export class Engine {
       outcome = settled ?? { result: { status: "interrupted" }, usage: null };
       if (settled) seen = { sessionId: session.id, fingerprint };
     } catch (error) {
-      outcome = { result: stopResult(turn) ?? failure(error), usage: null };
+      outcome = { result: stopResult(turn.stopReason) ?? failure(error), usage: null };
     }
 
-    const result = stopResult(turn) ?? outcome.result;
+    const result = stopResult(turn.stopReason) ?? outcome.result;
     if (result.status === "failed") await this.#sessions.close(conversation.id);
     try {
       const { seq } = await turn.end(result, outcome.usage);
@@ -473,43 +473,6 @@ export class Engine {
       );
     }
   }
-}
-
-function stopResult(turn: Turn): TurnResult | undefined {
-  switch (turn.stopReason) {
-    case undefined:
-      return undefined;
-    case "user":
-      return { status: "interrupted" };
-    case "silent":
-      return { status: "failed", code: "timeout", message: "The harness stopped responding." };
-    case "too_long":
-      return {
-        status: "failed",
-        code: "timeout",
-        message: "The turn took too long and was stopped.",
-      };
-    case "shutdown":
-      return {
-        status: "failed",
-        code: "harness",
-        message: "The server restarted during this turn.",
-      };
-    case "unsaved":
-      return unsaved;
-  }
-}
-
-function failure(error: unknown): TurnResult {
-  if (error instanceof HarnessError) {
-    return { status: "failed", code: "harness", message: error.message };
-  }
-  console.error("harness failure", error);
-  return {
-    status: "failed",
-    code: "harness",
-    message: "The harness stopped unexpectedly. Try again.",
-  };
 }
 
 function titleFrom(text: string): string {
