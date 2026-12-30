@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Answer, ConversationSettings, HarnessEvent, ToolCall } from "../src/index.ts";
+import type {
+  Answer,
+  ConversationSettings,
+  HarnessEvent,
+  ToolCall,
+  ToolKind,
+} from "../src/index.ts";
 import { completed, engineWith, fakeHarness, logOf, me, say, until } from "./fake.ts";
 
 const claude = { model: "claude-opus-5-6" };
@@ -103,6 +109,108 @@ it("asks each time about a command that the harness did not name", async () => {
   const always = { type: "approval", decision: "allow_always" } as const;
   expect(await turn(nameless, always)).toEqual({ asked: true, ran: true });
   expect(await turn(nameless, always)).toEqual({ asked: true, ran: true });
+  await engine.close();
+});
+
+/**
+ * Each kind of request, with the calls that "allow in this conversation" covers from then on, and the
+ * nearest ones that it does not.
+ */
+type Case = { call: ToolCall; trusted?: true; covers: ToolCall[]; not: ToolCall[] };
+const add: ToolCall = { kind: "mcp", server: "office", name: "add", input: { a: 1 } };
+const cases: Record<ToolKind | "mcp, trusted" | "mcp, unknown server", Case> = {
+  command: {
+    call: { kind: "command", name: "shell", input: { command: "ls", cwd: "/w" } },
+    covers: [{ kind: "command", name: "shell", input: { command: "ls", cwd: "/w" } }],
+    not: [
+      { kind: "command", name: "shell", input: { command: "ls -a", cwd: "/w" } },
+      { kind: "command", name: "shell", input: { command: "ls", cwd: "/" } },
+      { kind: "command", name: "shell" },
+      { kind: "edit", name: "apply_patch", input: { path: "a" } },
+    ],
+  },
+  edit: {
+    call: { kind: "edit", name: "apply_patch", input: { path: "a" } },
+    covers: [{ kind: "edit", name: "Write", input: { path: "b" } }],
+    not: [{ kind: "command", name: "apply_patch", input: { path: "a" } }, add],
+  },
+  mcp: {
+    call: add,
+    covers: [{ ...add, input: { a: 2 } }],
+    not: [
+      { ...add, name: "remove" },
+      { ...add, server: "sites" },
+      { ...add, server: "gone" },
+      { kind: "other", name: "add", input: { a: 1 } },
+    ],
+  },
+  "mcp, trusted": { call: { ...add, server: "own" }, trusted: true, covers: [], not: [add] },
+  // A harness says that a tool is from a server which this conversation does not have.
+  "mcp, unknown server": {
+    call: { ...add, server: "gone" },
+    covers: [{ ...add, server: "gone", input: { a: 2 } }],
+    not: [add],
+  },
+  other: {
+    call: { kind: "other", name: "WebFetch", input: { url: "https://a.example" } },
+    covers: [{ kind: "other", name: "WebFetch", input: { url: "https://b.example" } }],
+    not: [
+      { kind: "other", name: "WebSearch", input: { url: "https://a.example" } },
+      { kind: "mcp", server: "office", name: "WebFetch" },
+    ],
+  },
+};
+const answers = ["allow", "allow_always", "deny", "stop"] as const;
+const everything = (["ask", "auto"] as const).flatMap((approval) =>
+  (["mcp", "workspace"] as const).flatMap((tools) =>
+    Object.entries(cases).flatMap(([kind, one]) =>
+      answers.map((answer) => ({ approval, tools, kind, answer, ...one })),
+    ),
+  ),
+);
+const given = (answer: (typeof answers)[number]) =>
+  answer === "stop" ? answer : ({ type: "approval", decision: answer } as const);
+
+it.each(everything)(
+  "with approval $approval and $tools tools, a call of kind $kind that is answered with $answer",
+  async ({ approval, tools, answer, call, trusted, covers, not }) => {
+    const { engine, turn } = await asking({ approval, tools });
+    const free = approval === "auto" || trusted === true;
+    const ran = free || answer === "allow" || answer === "allow_always";
+    expect(await turn(call, given(answer))).toEqual({ asked: !free, ran });
+    // Whoever is asked again says no this time.
+    const no = { type: "approval", decision: "deny" } as const;
+    const kept = free || answer === "allow_always";
+    for (const next of [call, ...covers])
+      expect(await turn(next, no), JSON.stringify(next)).toEqual({ asked: !kept, ran: kept });
+    for (const next of not) {
+      const auto = approval === "auto";
+      expect(await turn(next, no), JSON.stringify(next)).toEqual({ asked: !auto, ran: auto });
+    }
+    await engine.close();
+  },
+);
+
+it.each<[string, Partial<ConversationSettings>, boolean]>([
+  ["title", { title: "New" }, true],
+  ["instructions", { instructions: "Be brief." }, true],
+  ["approval", { approval: "ask" }, false],
+  ["tools", { tools: "mcp" }, false],
+  ["connections", { connections: ["office"] }, false],
+])("after a change of the %s, what was allowed is kept: %s", async (_, change, kept) => {
+  const { engine, id, turn } = await asking({ tools: "workspace" });
+  await turn(add, given("allow_always"));
+  await engine.updateConversation(id, change);
+  expect(await turn(add, given("deny"))).toEqual({ asked: !kept, ran: kept });
+  await engine.close();
+});
+
+it("keeps what was allowed in one conversation out of the person's others", async () => {
+  const { engine, id, turn } = await asking();
+  const other = await engine.createConversation(me);
+  await turn(add, given("allow_always"));
+  expect((await engine.getConversation(id)).allowed).toHaveLength(1);
+  expect((await engine.getConversation(other.id)).allowed).toEqual([]);
   await engine.close();
 });
 
