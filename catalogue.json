@@ -98,7 +98,8 @@
       "packages/core/test/random.test.ts: keeps a whole log and runs nothing unasked, in whatever order things happen"
     ],
     "harness-core: Engine.recover": [
-      "packages/core/test/trouble.test.ts: ends the turn that was running and drops the session it may have changed",
+      "packages/core/test/crash.test.ts: ends the turn that was running and drops the session it may have changed",
+      "packages/core/test/crash.test.ts: is told to the next model, with approval %s and %s",
       "packages/core/test/engine.test.ts: shows nothing as running in a turn that a restart ended"
     ],
     "harness-core: Engine.createConversation": [
@@ -127,7 +128,8 @@
       "packages/core/test/approvals.test.ts: with approval $approval and $tools tools, a call of kind $kind that is answered with $answer"
     ],
     "harness-core: Engine.interrupt": [
-      "packages/core/test/trouble.test.ts: is not lost between the start of the process and the prompt"
+      "packages/core/test/trouble.test.ts: is not lost between the start of the process and the prompt",
+      "packages/core/test/trouble.test.ts: is not lost while the turn is prepared: %s"
     ],
     "harness-core: Engine.image": [
       "packages/server/test/server.test.ts: keeps images with the conversation, for its owner only"

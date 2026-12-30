@@ -16,7 +16,7 @@ In `core`:
 - `contracts.ts` is what everyone sees: conversations, items, events, requests. Schemas, with the types made from them.
 - `api.ts` is what goes over HTTP besides that.
 - `ports.ts` is what others implement: `Harness`, `Store`, `Gateway`, `Folders`.
-- `engine.ts` decides who may run and what a harness is given. `turn.ts` is one turn. `results.ts` has the words for how it ended. `sessions.ts` keeps programs open between turns. `feed.ts` is the stream.
+- `engine.ts` decides who may run and what a harness is given. `turn.ts` is one turn. `results.ts` has the words for how it ended, and `recover.ts` ends it after a crash. `sessions.ts` keeps programs open between turns. `feed.ts` is the stream.
 - `policy.ts` decides whether to ask the user. Nothing else does.
 
 ## A harness

@@ -31,6 +31,7 @@ import type {
   Settle,
   Store,
 } from "./ports.ts";
+import { endUnfinishedTurns } from "./recover.ts";
 import { failure, stopResult } from "./results.ts";
 import { Sessions } from "./sessions.ts";
 import { type ApprovalRecord, Turn } from "./turn.ts";
@@ -138,45 +139,8 @@ export class Engine {
   }
 
   /** Ends turns that a stopped server left open. Call once, before serving. */
-  async recover(): Promise<void> {
-    for (const { conversationId, turnId } of await this.#options.store.unfinishedTurns()) {
-      const events = await this.#options.store.readLog(conversationId, 0);
-      const settled = new Set(
-        events.flatMap((event) => (event.type === "request.resolved" ? [event.requestId] : [])),
-      );
-      for (const event of events) {
-        if (event.turnId !== turnId || event.type !== "request.opened") continue;
-        if (settled.has(event.request.id)) continue;
-        await this.#options.store.append(conversationId, turnId, {
-          type: "request.resolved",
-          requestId: event.request.id,
-          outcome: "cancelled",
-        });
-      }
-      const mine = events.filter((event) => event.turnId === turnId);
-      const ended = new Set(
-        mine.flatMap((event) => (event.type === "item.completed" ? [event.item.id] : [])),
-      );
-      for (const event of mine) {
-        if (event.type !== "turn.started") continue;
-        const binding = await this.#options.store.getBinding(conversationId, event.harness);
-        if (binding?.running?.turnId !== turnId) continue;
-        for (const item of binding.running.tools.filter(({ id }) => !ended.has(id)))
-          await this.#options.store.append(conversationId, turnId, {
-            ...{ type: "item.completed", item, status: "interrupted" },
-          });
-      }
-      await this.#options.store.append(conversationId, turnId, {
-        type: "turn.ended",
-        result: {
-          status: "failed",
-          code: "harness",
-          message:
-            "The server restarted during this turn. Check the product history before retrying any changes.",
-        },
-        usage: null,
-      });
-    }
+  recover(): Promise<void> {
+    return endUnfinishedTurns(this.#options.store);
   }
 
   async createConversation(
