@@ -145,6 +145,19 @@ export class Engine {
           outcome: "cancelled",
         });
       }
+      const mine = events.filter((event) => event.turnId === turnId);
+      const ended = new Set(
+        mine.flatMap((event) => (event.type === "item.completed" ? [event.item.id] : [])),
+      );
+      for (const event of mine) {
+        if (event.type !== "turn.started") continue;
+        const binding = await this.#options.store.getBinding(conversationId, event.harness);
+        if (binding?.running?.turnId !== turnId) continue;
+        for (const item of binding.running.tools.filter(({ id }) => !ended.has(id)))
+          await this.#options.store.append(conversationId, turnId, {
+            ...{ type: "item.completed", item, status: "interrupted" },
+          });
+      }
       await this.#options.store.append(conversationId, turnId, {
         type: "turn.ended",
         result: {
@@ -274,6 +287,7 @@ export class Engine {
     }
     const turn = new Turn(
       turnId,
+      model.harness,
       conversation,
       servers,
       this.#options.store,

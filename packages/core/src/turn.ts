@@ -3,6 +3,7 @@ import type {
   Answers,
   Conversation,
   HarnessEvent,
+  HarnessId,
   Item,
   ItemStatus,
   LiveEventBody,
@@ -12,6 +13,7 @@ import type {
   Question,
   Request,
   ToolCall,
+  ToolItem,
   TurnResult,
   Usage,
 } from "./contracts.ts";
@@ -29,6 +31,11 @@ class TurnStopped extends Error {
     super("The turn was stopped.");
   }
 }
+
+const isSame = (one: ToolCall, other: ToolCall) =>
+  one.server === other.server &&
+  one.name === other.name &&
+  JSON.stringify(one.input) === JSON.stringify(other.input);
 
 const isLasting = (answer: Answer) =>
   answer.type === "approval" && answer.decision === "allow_always";
@@ -50,6 +57,8 @@ export class Turn implements TurnContext {
   readonly #open = new Map<string, Item>();
   /** Tools that nobody can say of how they ended. */
   readonly unsettled: string[] = [];
+  /** Tools that were let through and have not ended. */
+  readonly #running: ToolItem[] = [];
   readonly #requests = new Map<
     string,
     { request: Request; resolve(answer: Answer): void; reject(error: Error): void }
@@ -65,6 +74,7 @@ export class Turn implements TurnContext {
   began = false;
   readonly #stopping = new AbortController();
 
+  readonly harness: HarnessId;
   readonly conversation: Conversation;
   readonly servers: readonly McpServer[];
   readonly #store: Store;
@@ -74,6 +84,7 @@ export class Turn implements TurnContext {
 
   constructor(
     id: string,
+    harness: HarnessId,
     conversation: Conversation,
     servers: readonly McpServer[],
     store: Store,
@@ -83,6 +94,7 @@ export class Turn implements TurnContext {
   ) {
     this.id = id;
     this.#audit = audit;
+    this.harness = harness;
     this.conversation = conversation;
     this.servers = servers;
     this.#store = store;
@@ -110,6 +122,38 @@ export class Turn implements TurnContext {
   complete(item: Item, status: ItemStatus): void {
     this.began ||= item.type !== "message" || item.role === "assistant";
     this.log(this.#completed(item, status));
+    if (item.type !== "tool") return;
+    this.#enqueue(async () => {
+      const known = this.#running.find(({ id }) => id === item.id);
+      const done = known ?? this.#running.find((one) => isSame(one, item));
+      if (!done) return;
+      this.#running.splice(this.#running.indexOf(done), 1);
+      await this.#saveRunning();
+    });
+  }
+
+  /** Whoever comes after a crash has only what was saved, so this ends before the tool begins. */
+  async #letThrough(call: ToolCall): Promise<void> {
+    this.#enqueue(async () => {
+      const shown = [...this.#open.values()].find(
+        (item) =>
+          item.type === "tool" &&
+          isSame(item, call) &&
+          this.#running.every(({ id }) => id !== item.id),
+      );
+      this.#running.push({ ...call, type: "tool", id: shown?.id ?? crypto.randomUUID() });
+      await this.#saveRunning();
+    });
+    await this.#queue;
+    if (this.#over) throw new TurnStopped();
+  }
+
+  /** No session has this fingerprint, so the turn after a crash starts from the log. */
+  #saveRunning(): Promise<void> {
+    return this.#store.setBinding(this.conversation.id, this.harness, {
+      ...{ sessionId: "", seenSeq: 0, fingerprint: "" },
+      running: { turnId: this.id, tools: [...this.#running] },
+    });
   }
 
   #completed(item: Item, status: ItemStatus): LogEventBody {
@@ -147,7 +191,7 @@ export class Turn implements TurnContext {
       return decision !== "deny";
     };
     if (!this.#over && isAllowed(call, this.conversation, this.servers)) {
-      this.#heard();
+      await this.#letThrough(call);
       return record("policy");
     }
     const id = crypto.randomUUID();
@@ -157,7 +201,9 @@ export class Turn implements TurnContext {
       title: reason || titleOf(call),
       ...call,
     });
-    return record(answer.type === "approval" && answer.decision !== "deny" ? "allow" : "deny");
+    if (answer.type !== "approval" || answer.decision === "deny") return record("deny");
+    await this.#letThrough(call);
+    return record("allow");
   }
 
   async question(questions: Question[]): Promise<Answers> {

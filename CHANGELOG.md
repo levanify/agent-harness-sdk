@@ -1,6 +1,7 @@
 # v0.4.0 · Asks again when it should
 
 - A conversation uses a product, such as Whiteboard, only while the product works for the organization of that conversation. Before, a running conversation went on when you allowed the product for another of your organizations, and could show it what was said for the first.
+- After a crash of the server, the next model is told which tools were running, by name and with what they were given, so that it does not do their work again.
 - **Stop** also works in the seconds before a turn begins. Before, it was accepted and the turn ran to its end.
 - When Agent Access is away for less than a minute, the products of a running conversation go on working.
 - After a switch in a long conversation, the next model is told what you and the assistant said before it is told what tools gave. Before, it could miss a rule that you gave early on. It is also told how many tool results were left out, so that it looks them up again. A tool that was stopped halfway is always named, because it may have done its work.

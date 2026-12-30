@@ -30,7 +30,11 @@ export function storeContract(
     });
     const notice = (message: string): LogEventBody => ({ type: "notice", message });
     const image = { mediaType: "image/png", data: "iVBORw0KGgo=" } as const;
-    const binding = { sessionId: "s", seenSeq: 3, fingerprint: "f", unsettled: ["office.create"] };
+    const tool = { type: "tool", id: "i", kind: "mcp", name: "create", input: { a: 1 } } as const;
+    const binding = {
+      ...{ sessionId: "s", seenSeq: 3, fingerprint: "f", unsettled: ["office.create"] },
+      running: { turnId: "t", tools: [tool] },
+    };
     const ids = (list: Conversation[]) => list.map(({ id }) => id);
 
     it("keeps a conversation, and changes only what it is told to", async () => {

@@ -16,6 +16,7 @@ import type {
   Owner,
   Question,
   ToolCall,
+  ToolItem,
   TurnOutcome,
   Usage,
 } from "./contracts.ts";
@@ -94,6 +95,11 @@ export type Binding = {
   fingerprint: string;
   /** Tools that were running when its last turn was stopped. It does not know how they ended. */
   unsettled?: string[];
+  /**
+   * While a turn runs, the tools that were let through and have not ended. Saved before they run, for
+   * whoever comes after a crash.
+   */
+  running?: { turnId: string; tools: ToolItem[] };
 };
 
 /** Where a page of conversations ended: its last one. */
