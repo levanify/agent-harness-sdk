@@ -51,6 +51,10 @@ export type McpServer = {
    * `HarnessError` when the key is not given any more.
    */
   pass?: () => Promise<Record<string, string>>;
+  /** An operator-supplied digest of authorized tools. It contains no headers or bearer material. */
+  capabilities?: string;
+  /** Called once per selected connection before a turn, including resumed turns. */
+  discover?: () => Promise<string>;
 };
 
 /**

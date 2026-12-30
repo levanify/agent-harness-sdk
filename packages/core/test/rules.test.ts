@@ -262,3 +262,44 @@ it("settles each turn once, says when its use is not known, and starts nothing t
   expect(log.prompts).toHaveLength(3);
   expect((await until(engine, id, "turn.ended")).length).toBeGreaterThan(0);
 });
+
+it("refreshes managed approvals and native bindings only when capabilities change", async () => {
+  let policy = "reader";
+  let lookups = 0;
+  const { harness, log } = fakeHarness("claude", async (_, turn) => {
+    await turn.approve({ kind: "mcp", name: "open", server: "agent-kit" });
+    return completed;
+  });
+  const { engine } = engineWith(
+    [harness],
+    { idleSessionMs: 5 },
+    {
+      mcpServers: async () => [
+        {
+          name: "agent-kit",
+          url: "https://kit.example/mcp",
+          discover: async () => {
+            lookups++;
+            return policy;
+          },
+        },
+      ],
+    },
+  );
+  const { id } = await engine.createConversation(me);
+  await engine.send(id, claude);
+  const event = (await until(engine, id, "request.opened")).at(-1);
+  if (event?.type !== "request.opened") throw Error("Missing first approval");
+  await engine.answer(id, event.request.id, { type: "approval", decision: "allow_always" });
+  await engine.idle(id);
+  await vi.waitFor(() => expect(log.closed).toBe(1));
+  await engine.send(id, claude);
+  await engine.idle(id);
+  expect(log.starts[1]?.resume).toBe("claude-1");
+  policy = "writer";
+  await engine.send(id, claude);
+  await vi.waitFor(() => expect(log.starts.length).toBe(3));
+  expect(log.starts[2]?.resume).toBeUndefined();
+  expect(lookups).toBe(3);
+  await engine.close();
+});

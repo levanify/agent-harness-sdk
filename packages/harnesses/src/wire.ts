@@ -4,7 +4,7 @@ import { z } from "zod";
 /** What the adapters share about reading and wording. How a turn behaves belongs in the engine. */
 
 /** How we introduce ourselves to a harness that asks. */
-export const client = { name: "agent-harness-sdk", version: "0.2.0" };
+export const client = { name: "agent-harness-sdk", version: "0.3.0" };
 
 type Known<S extends Record<string, z.ZodType>> = {
   [T in keyof S & string]: { type: T; value: z.infer<S[T]> };

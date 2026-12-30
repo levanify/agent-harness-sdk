@@ -1,6 +1,6 @@
 {
   "name": "@levanify/harness-client",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Browser and Node client with resumable streaming, plus a React hook.",
   "type": "module",
   "license": "Apache-2.0",

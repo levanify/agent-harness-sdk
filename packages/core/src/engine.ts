@@ -33,9 +33,10 @@ import type {
   Store,
 } from "./ports.ts";
 import { Sessions } from "./sessions.ts";
-import { Turn, unsaved } from "./turn.ts";
+import { type ApprovalRecord, Turn, unsaved } from "./turn.ts";
 
 export type EngineOptions = {
+  auditApproval?: (event: ApprovalRecord) => void;
   harnesses: readonly Harness[];
   store: Store;
   gateway: Gateway;
@@ -147,7 +148,8 @@ export class Engine {
         result: {
           status: "failed",
           code: "harness",
-          message: "The server restarted during this turn. Send the message again.",
+          message:
+            "The server restarted during this turn. Check the product history before retrying any changes.",
         },
         usage: null,
       });
@@ -252,6 +254,13 @@ export class Engine {
       );
     }
     const connected = (await this.#options.mcpServers?.(conversation)) ?? [];
+    const { connections } = conversation;
+    const selected = connected.filter(({ name }) => connections?.includes(name) ?? true);
+    const servers = await Promise.all(
+      selected.map(async (server) =>
+        server.discover ? { ...server, capabilities: await server.discover() } : server,
+      ),
+    );
     const effort = effortFor(model, message.effort);
     const turnId = crypto.randomUUID();
     const settle = await this.#options.charge?.({ turnId, conversation, model, credential });
@@ -260,14 +269,14 @@ export class Engine {
       await settle?.(nothing);
       throw new HarnessError("upstream", "The server is shutting down. Try again shortly.");
     }
-    const { connections } = conversation;
     const turn = new Turn(
       turnId,
       conversation,
-      connected.filter(({ name }) => connections?.includes(name) ?? true),
+      servers,
       this.#options.store,
       (event) => this.#feed.publish(event),
       this.#limits,
+      this.#options.auditApproval,
     );
     return { turn, harness, credential, message, model: model.id, effort, settle };
   }
@@ -378,7 +387,14 @@ export class Engine {
         ...(!conversation.title && { title: titleFrom(text) || "Image" }),
       });
 
-      const fingerprint = await hash([credential, conversation.instructions, conversation.tools]);
+      const fingerprint = await hash([
+        credential,
+        conversation.instructions,
+        conversation.tools,
+        conversation.organization,
+        conversation.approval,
+        servers.map(({ name, url, trusted, capabilities }) => [name, url, !!trusted, capabilities]),
+      ]);
       const known = binding?.fingerprint === fingerprint ? binding : undefined;
       const wanted = { harness, conversation, credential, servers, model, effort, fingerprint };
       const { session, resumed } = await this.#sessions.open(

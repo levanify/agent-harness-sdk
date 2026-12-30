@@ -1,5 +1,6 @@
 import type { People } from "@agent-access/client";
 import { HarnessError, type McpServer, type Product } from "@levanify/harness-core";
+import { z } from "zod";
 
 /** A name as connections have it, made of what people call the product. */
 function nameOf(label: string, taken: ReadonlySet<string>): string {
@@ -49,9 +50,8 @@ export async function connectedProducts(
   const products = await productsOf(people, person, "", kit);
   return products
     .filter(({ allowed }) => allowed && allowed.organization === organization)
-    .map(({ name, label, url }) => ({
-      ...{ name, url },
-      async pass() {
+    .map(({ name, label, url }) => {
+      const passHeaders = async () => {
         const pass = await people.passes?.get(person, url);
         const current =
           kit && pass
@@ -60,6 +60,46 @@ export async function connectedProducts(
         if (!pass || (kit && (!current || current.organization !== organization)))
           throw new HarnessError("forbidden", `The user does not let us use ${label} any more.`);
         return { authorization: `Bearer ${pass.token}` };
+      };
+      return {
+        name,
+        url,
+        pass: passHeaders,
+        ...(kit ? { discover: async () => capabilitiesOf(url, await passHeaders()) } : {}),
+      };
+    });
+}
+
+const profile = z.object({
+  result: z.object({
+    _meta: z.object({
+      partial: z.literal(false),
+      capabilities: z.string().regex(/^[a-f0-9]{64}$/),
+    }),
+  }),
+});
+
+/** Old gateways and partial discovery cannot vouch for a previous turn's approvals. */
+async function capabilitiesOf(url: string, headers: Record<string, string>) {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        ...headers,
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        "mcp-protocol-version": "2025-11-25",
       },
-    }));
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+      signal: AbortSignal.timeout(8000),
+      redirect: "error",
+    });
+    if (response.ok && response.headers.get("content-type")?.includes("application/json")) {
+      const result = profile.safeParse(await response.json());
+      if (result.success) return result.data.result._meta.capabilities;
+    } else await response.body?.cancel();
+  } catch {
+    // A temporary outage must not preserve a grant or prevent unrelated conversation.
+  }
+  return crypto.randomUUID();
 }

@@ -13,6 +13,7 @@ import {
   type Costly,
   type Credential,
   Engine,
+  type EngineOptions,
   type Harness,
   HarnessId,
   type Limits,
@@ -25,6 +26,7 @@ import { openDatabase, sqliteStore } from "./sqlite.ts";
 import { createVault } from "./vault.ts";
 
 export type ServerOptions = {
+  auditApproval?: EngineOptions["auditApproval"];
   /** Use this Agent Access resource as the only MCP connection. */
   kit?: string;
   /** Who comes in: `readPeople` of `@agent-access/client`, with `projectOf(origin)`. */
@@ -86,6 +88,7 @@ export async function createHarnessServer(options: ServerOptions) {
   // A little longer than any turn, so that nobody else can spend what it still needs.
   const minutes = Math.ceil((options.limits?.turnMs ?? 60 * 60_000) / 60_000) + 5;
   const engine = new Engine({
+    ...(options.auditApproval && { auditApproval: options.auditApproval }),
     harnesses,
     store: sqliteStore(db),
     gateway,
@@ -101,7 +104,11 @@ export async function createHarnessServer(options: ServerOptions) {
       return login && accepts.includes("login") ? { type: "login" } : undefined;
     },
     async mcpServers(conversation) {
-      if (options.kit) return connectedProducts(people, conversation, options.kit);
+      if (options.kit) {
+        // Threads created before managed mode must not inherit a new organization-wide connection.
+        if (!conversation.connections?.includes("agent-kit")) return [];
+        return connectedProducts(people, conversation, options.kit);
+      }
       const own = vault.connections(conversation.person);
       const products = await connectedProducts(people, conversation);
       // Whoever gave a connection the name of a product means the connection.
