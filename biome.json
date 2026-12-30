@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/dist", "!docs/research", "!**/test/fixtures"]
+    "includes": ["**", "!**/dist", "!docs/research", "!**/test/fixtures", "!scripts/standard.mjs"]
   },
   "formatter": {
     "indentStyle": "space",
@@ -51,6 +51,189 @@
                 "deniedGlobals": {
                   "Buffer": "This also runs in browsers and edge workers. Use Uint8Array, atob or btoa."
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/core/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@levanify/*", "react"],
+                    "message": "This package may use only what docs/extending.md lists under `Where things are`."
+                  },
+                  {
+                    "group": ["./policy.ts"],
+                    "message": "Only turn.ts asks the policy, so that every tool call is decided in one place."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/core/src/turn.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@levanify/*", "react"],
+                    "message": "This package may use only what docs/extending.md lists under `Where things are`."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/client/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@levanify/harness-adapters", "@levanify/harness-server", "zod"],
+                    "message": "This package may use only what docs/extending.md lists under `Where things are`."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/harnesses/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noProcessEnv": "error",
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@levanify/harness-server",
+                      "@levanify/harness-client",
+                      "@agent-access/*"
+                    ],
+                    "message": "This package may use only what docs/extending.md lists under `Where things are`."
+                  }
+                ],
+                "paths": {
+                  "node:child_process": "Start programs with `spawnGroup` of process.ts. It gives them no secret of ours, and ends what they started."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/harnesses/src/process.ts", "packages/harnesses/src/sandbox/docker.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@levanify/harness-server",
+                      "@levanify/harness-client",
+                      "@agent-access/*"
+                    ],
+                    "message": "This package may use only what docs/extending.md lists under `Where things are`."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/harnesses/src/process.ts",
+        "packages/harnesses/src/antigravity-binary.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noProcessEnv": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/server/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noProcessEnv": "error",
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@levanify/harness-client"],
+                    "message": "This package may use only what docs/extending.md lists under `Where things are`."
+                  }
+                ],
+                "paths": {
+                  "node:sqlite": "Only sqlite.ts writes conversations and only vault.ts writes secrets. Add a method there."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/server/src/main.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noProcessEnv": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/server/src/sqlite.ts", "packages/server/src/vault.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@levanify/harness-client"],
+                    "message": "This package may use only what docs/extending.md lists under `Where things are`."
+                  }
+                ]
               }
             }
           }
