@@ -21,26 +21,31 @@ export const projectOf = (origin: string): ProjectOptions & { project: string } 
   resource: new URL("/v1", origin).href,
 });
 
+const isRead = ({ method }: Request) => ["GET", "HEAD"].includes(method);
+
 export async function whoAsks(people: People, origin: string, request: Request): Promise<Who> {
   const given = (name: string) => request.headers.get(name);
-  const reads = ["GET", "HEAD"].includes(request.method);
   const person = await people.who(request);
   if (person) {
     // A page elsewhere can make a browser send its cookie. It cannot make it name our address.
     const ours = given("origin") === origin || given("sec-fetch-site") === "same-origin";
-    if (!reads && !ours && !given("authorization"))
+    if (!isRead(request) && !ours && !given("authorization"))
       throw new HarnessError("forbidden", "This request came from another site.");
     return person;
   }
   const agent = given("authorization") ? await people.agent(request) : undefined;
   if (!agent || agent instanceof Response)
     throw new HarnessError("unauthorized", "Sign in, or send a valid token as a bearer token.");
-  if (!agent.scopes.includes(reads ? "read" : "write"))
+  return agent;
+}
+
+export function needScope(who: Who, request: Request): void {
+  const reads = isRead(request);
+  if ("agent" in who && !who.scopes.includes(reads ? "read" : "write"))
     throw new HarnessError(
       "forbidden",
       `This agent may not ${reads ? "read" : "change"} anything.`,
     );
-  return agent;
 }
 
 /** For what only somebody at the keyboard may do. */

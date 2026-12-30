@@ -17,7 +17,17 @@ const functionsOf = (name: string, module: object) =>
     typeof value === "function" ? [`${name}: ${key}`] : [],
   );
 /** What is only for whoever works on this repository. */
-const ours = ["package", "build", "typecheck", "lint", "format", "standard", "test", "test:sandbox", "check"];
+const ours = [
+  "package",
+  "build",
+  "typecheck",
+  "lint",
+  "format",
+  "standard",
+  "test",
+  "test:sandbox",
+  "check",
+];
 
 it("lists in catalogue.json every endpoint, function and command, and nothing else", async () => {
   const catalogue = await read("catalogue.json");

@@ -161,6 +161,7 @@ export async function createHarnessServer(options: ServerOptions) {
     async close() {
       await engine.close();
       await gateway.close();
+      await people.recorded();
       db.close();
     },
   };

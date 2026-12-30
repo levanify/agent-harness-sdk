@@ -29,7 +29,7 @@ The browser tests use Google Chrome, or the browser that `CHROMIUM` names. `RAND
 | What one lab's program says or does wrong | its adapter and `*-protocol.ts` in `harnesses/src` | `packages/harnesses/test/conformance.ts`                     |
 | What may leave through the gateway        | `packages/harnesses/src/gateway.ts`                | `packages/harnesses/test/gateway.test.ts`                    |
 | The sandbox                               | `packages/harnesses/src/sandbox/`, `sandbox/`      | `packages/harnesses/test/sandbox/`                           |
-| An endpoint                               | `packages/server/src/app.ts`                       | an example in `packages/server/test/endpoints.test.ts`       |
+| An endpoint                               | `packages/server/src/app.ts`, `actions.ts`         | an example in `packages/server/test/endpoints.test.ts`       |
 | Who may open what                         | `packages/server/src/people.ts`                    | `packages/server/test/endpoints.test.ts`, `people.test.ts`   |
 | Agent Kit and other products              | `packages/server/src/products.ts`                  | `packages/server/test/products.test.ts`                      |
 | The database                              | a new step in `packages/server/src/sqlite.ts`      | `packages/server/test/sqlite.test.ts`, `store-contract.ts`   |
@@ -40,21 +40,22 @@ Every endpoint, exported function and command is in `catalogue.json` with the te
 
 ## Rules
 
-| Rule                                                                                                                 | Enforced by                                                    |
-| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `core` uses no other package of ours, `client` and `harnesses` only `core`, `server` not `client`                    | lint: `noRestrictedImports`                                    |
-| `core` and `client` use web APIs only                                                                                | lint: `noNodejsModules`                                        |
-| Only `turn.ts` asks the policy. Only `process.ts` and `docker.ts` start programs                                     | lint: `noRestrictedImports`                                    |
-| Only `sqlite.ts` writes conversations, and only `vault.ts` secrets                                                   | lint: `noRestrictedImports` on `node:sqlite`                   |
-| Settings come from the environment in `main.ts` only                                                                 | lint: `noProcessEnv`                                           |
-| No `any`, no lost promise, no import cycle, no forgotten case                                                        | lint, and `scripts/standard.mjs --prove`                       |
-| A tool runs only when the policy or the user allows it                                                               | `approvals.test.ts`, `random.test.ts`, `conformance.ts`        |
-| Whoever may not open something gets the same answer as when it is not there                                          | `endpoints.test.ts`                                            |
-| A conversation reaches a product only while that works for its organization                                          | `products.test.ts`                                             |
-| No real key reaches a harness, its files or a reply                                                                  | `conformance.ts`, `gateway.test.ts`, `server.test.ts`          |
-| A released step of the database never changes                                                                        | `sqlite.test.ts` with `released/*.sql`                         |
-| Every endpoint, function and command has a test                                                                      | `repository.test.ts` with `catalogue.json`                     |
-| One version everywhere, with an entry in `CHANGELOG.md`                                                              | `repository.test.ts`                                           |
+| Rule                                                                                              | Enforced by                                             |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `core` uses no other package of ours, `client` and `harnesses` only `core`, `server` not `client` | lint: `noRestrictedImports`                             |
+| `core` and `client` use web APIs only                                                             | lint: `noNodejsModules`                                 |
+| Only `turn.ts` asks the policy. Only `process.ts` and `docker.ts` start programs                  | lint: `noRestrictedImports`                             |
+| Only `sqlite.ts` writes conversations, and only `vault.ts` secrets                                | lint: `noRestrictedImports` on `node:sqlite`            |
+| Settings come from the environment in `main.ts` only                                              | lint: `noProcessEnv`                                    |
+| No `any`, no lost promise, no import cycle, no forgotten case                                     | lint, and `scripts/standard.mjs --prove`                |
+| A tool runs only when the policy or the user allows it                                            | `approvals.test.ts`, `random.test.ts`, `conformance.ts` |
+| Whoever may not open something gets the same answer as when it is not there                       | `endpoints.test.ts`                                     |
+| A conversation reaches a product only while that works for its organization                       | `products.test.ts`                                      |
+| Agent Access hears of every call of an agent, with ids and no text                                | `endpoints.test.ts`                                     |
+| No real key reaches a harness, its files or a reply                                               | `conformance.ts`, `gateway.test.ts`, `server.test.ts`   |
+| A released step of the database never changes                                                     | `sqlite.test.ts` with `released/*.sql`                  |
+| Every endpoint, function and command has a test                                                   | `repository.test.ts` with `catalogue.json`              |
+| One version everywhere, with an entry in `CHANGELOG.md`                                           | `repository.test.ts`                                    |
 
 ## Judgment
 

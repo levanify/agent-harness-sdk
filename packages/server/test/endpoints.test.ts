@@ -8,7 +8,7 @@ import type {
 import { expect, it, vi } from "vitest";
 import { pictures } from "../../harnesses/test/setup.ts";
 import { openDatabase, sqliteStore } from "../src/index.ts";
-import { cookies, folder, follow, key, model, ORIGIN, people, server } from "./support.ts";
+import { cookies, folder, follow, key, model, ORIGIN, people, server, start } from "./support.ts";
 
 /** Every endpoint over HTTP, as everybody who could call it, and twice. */
 
@@ -392,7 +392,8 @@ it.each(routes)(
       if (route === "POST /v1/conversations" && answer.ok)
         expect(done?.item).toMatch(/^[\w-]{36}$/);
       // The id that a stranger gives may be anything, so it is not passed on.
-      else expect(done?.item ?? null, caller).toBe(opened(route, answer.status) ? id : null);
+      else
+        expect(done?.item ?? null, caller).toBe(opened(route, answer.status, caller) ? id : null);
       expect(JSON.stringify(done)).not.toMatch(/Plans|please ask|Renamed|New/);
     }
     people.actions.length = 0;
@@ -400,8 +401,20 @@ it.each(routes)(
     expect(people.actions).toEqual([]);
   },
 );
-/** Whether the caller got as far as the conversation. */
-const opened = (route: string, status: number) => route.includes("/:id") && status !== 404;
+/** Whether the caller got as far as the conversation. An agent that may only read is stopped before. */
+const opened = (route: string, status: number, caller: Caller) =>
+  route.includes("/:id") && status !== 404 && !(caller === "reading agent" && writes(route));
+
+it("stops only when Agent Access was told everything", async () => {
+  let told = false;
+  const other = await start(join(folder, "other"));
+  people.recorded = async () => {
+    await new Promise((done) => setTimeout(done, 50));
+    told = true;
+  };
+  await other.stop();
+  expect(told).toBe(true);
+});
 
 it("creates one conversation for each request, with what it was given", async () => {
   const { call, state } = await world({});
