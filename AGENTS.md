@@ -9,6 +9,7 @@ Read `docs/design.md` for the reasons, and `docs/extending.md` before you add a 
 | ----------------------------- | ----------------------------------------------------------------------------------------------- |
 | `pnpm check`                  | Decides whether a change is done: the standard, lint and format, types, tests. CI runs the same |
 | `pnpm vitest run <file>`      | One test file, while you work                                                                   |
+| `pnpm bench`                  | After a change to the handoff: what does the next model still know? No model is called          |
 | `pnpm format`                 | Formats, and fixes what is safe to fix                                                          |
 | `pnpm test:sandbox`           | Builds the image and runs the real harness programs in Docker                                   |
 | `pnpm start`, `pnpm chat`     | The server, and the example chat in front of it                                                 |

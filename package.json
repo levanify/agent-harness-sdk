@@ -15,12 +15,13 @@
     "package": "scripts/package.sh",
     "build": "pnpm --filter './packages/*' build",
     "standard": "node scripts/standard.mjs",
+    "bench": "node scripts/bench.mjs node evals/switch.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome check --error-on-warnings . && knip",
     "format": "biome check --write .",
     "test": "vitest run",
     "test:sandbox": "pnpm build-sandbox && HARNESS_TEST_SANDBOX=1 vitest run packages/harnesses/test/sandbox",
-    "check": "pnpm standard && pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm standard && node scripts/bench.mjs --check && pnpm lint && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

@@ -24,6 +24,7 @@ const ours = [
   "lint",
   "format",
   "standard",
+  "bench",
   "test",
   "test:sandbox",
   "check",

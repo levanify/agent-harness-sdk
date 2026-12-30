@@ -24,5 +24,12 @@
     "jsxImportSource": "react",
     "types": ["node"]
   },
-  "include": ["packages/*/src", "packages/*/test", "examples/*/src", "examples/*/test", "*.ts"]
+  "include": [
+    "packages/*/src",
+    "packages/*/test",
+    "examples/*/src",
+    "examples/*/test",
+    "evals",
+    "*.ts"
+  ]
 }
