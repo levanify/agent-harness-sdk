@@ -174,16 +174,22 @@ function escapeTag(text: string): string {
 }
 
 /**
- * Latest exchange first, then how it all began, then what else was said and last what tools gave, each
- * from new to old. A tool can be asked again. Nobody repeats a rule that they gave long ago.
+ * Tools that were cut off first: whoever does not hear of them does their work twice. Then the latest
+ * exchange, how it all began, what else was said and last what tools gave, each from new to old. A tool
+ * can be asked again. Nobody repeats a rule that they gave long ago.
  */
 function byImportance(entries: readonly Entry[]): Set<number> {
   const last = (role: "user" | "assistant") =>
     entries.findLastIndex(({ item }) => item.type === "message" && item.role === role);
   const first = entries.findIndex(({ item }) => item.type === "message" && item.role === "user");
-  const newestFirst = (type: Told["type"]) =>
-    entries.flatMap(({ item }, index) => (item.type === type ? [index] : [])).reverse();
+  const newestFirst = (type: Told["type"], cut = false) =>
+    entries
+      .flatMap(({ item, status }, index) =>
+        item.type === type && (!cut || status === "interrupted") ? [index] : [],
+      )
+      .reverse();
   const order = new Set([
+    ...newestFirst("tool", true),
     ...[last("user"), last("assistant"), first],
     ...newestFirst("message"),
     ...newestFirst("tool"),
