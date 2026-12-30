@@ -160,6 +160,39 @@ describe("stopping", () => {
     expect(log.prompts[2]).toBe("and now");
   });
 
+  it.each(["stopped", "deleted"])("is not lost while the turn is prepared: %s", async (how) => {
+    let ready: (() => void) | undefined;
+    const { harness, log } = fakeHarness("claude", async () => completed);
+    const { engine } = engineWith(
+      [harness],
+      {},
+      {
+        mcpServers: () => new Promise((done) => (ready = () => done([]))),
+      },
+    );
+    const { id } = await engine.createConversation(me);
+    const sent = engine.send(id, { ...claude, text: "delete all" });
+    await vi.waitFor(() => expect(ready).toBeDefined());
+    const over = how === "deleted" ? engine.deleteConversation(id) : engine.interrupt(id);
+    ready?.();
+    await sent;
+    await over;
+    await engine.idle(id);
+    expect(log.prompts).toEqual([]);
+    if (how === "deleted") return;
+    // What was asked stays to be read, and the next message is answered.
+    const events = await until(engine, id, "turn.ended");
+    expect(JSON.stringify(events)).toContain("delete all");
+    expect(events.at(-1)).toMatchObject({ result: { status: "interrupted" } });
+    const again = engine.send(id, { ...claude, text: "do not" });
+    await vi.waitFor(() => {
+      ready?.();
+      expect(log.prompts).toHaveLength(1);
+    });
+    await again;
+    await engine.idle(id);
+  });
+
   it("is not lost between the start of the process and the prompt", async () => {
     const { harness, log } = fakeHarness("claude", async (_, __, stopped) => {
       await stopped;
