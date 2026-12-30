@@ -16,7 +16,7 @@ In `core`:
 - `contracts.ts` is what everyone sees: conversations, items, events, requests. Schemas, with the types made from them.
 - `api.ts` is what goes over HTTP besides that.
 - `ports.ts` is what others implement: `Harness`, `Store`, `Gateway`, `Folders`.
-- `engine.ts` decides who may run and what a harness is given. `turn.ts` is one turn. `sessions.ts` keeps programs open between turns. `feed.ts` is the stream.
+- `engine.ts` decides who may run and what a harness is given. `turn.ts` is one turn. `results.ts` has the words for how it ended, and `recover.ts` ends it after a crash. `sessions.ts` keeps programs open between turns. `feed.ts` is the stream.
 - `policy.ts` decides whether to ask the user. Nothing else does.
 
 ## A harness
@@ -51,6 +51,6 @@ Read its file in `docs/research`, raise the version, and run `pnpm test:sandbox`
 ## What guards this
 
 - `pnpm typecheck` finds each `switch` and `Record` that does not know a new name.
-- `pnpm lint` refuses Node in `core` and `client`, `any`, promises that nobody waits for, import cycles, and code that nothing uses.
+- `pnpm lint` refuses Node in `core` and `client`, an import that the table above does not allow, `any`, promises that nobody waits for, import cycles, and code that nothing uses.
 - `rules.test.ts` in `core` has one test for each promise of the engine. To check a new one, take its rule out and see that the test fails.
 - `conformance.ts` has what all harnesses must do alike.

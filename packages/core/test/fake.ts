@@ -120,3 +120,21 @@ export const say = (turn: TurnContext, text: string) => {
   turn.delta(id, text);
   turn.complete({ type: "message", id, role: "assistant", text }, "completed");
 };
+
+/** The log as it stands. */
+export async function logOf(engine: Engine, id: string): Promise<HarnessEvent[]> {
+  const stop = AbortSignal.timeout(20);
+  const events: HarnessEvent[] = [];
+  for await (const event of engine.events(id, 0, stop)) events.push(event);
+  return events;
+}
+
+/** Says back the last line of the prompt. */
+export const echo = () =>
+  fakeHarness("claude", async (prompt, turn) => {
+    say(turn, `echo ${prompt.split("\n").at(-1)}`);
+    return completed;
+  });
+
+/** For checks with random input: a few cases each time, and many at night with `RANDOM_RUNS=50`. */
+export const cases = (few: number) => ({ numRuns: few * Number(process.env.RANDOM_RUNS ?? 1) });

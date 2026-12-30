@@ -1,6 +1,6 @@
 {
   "name": "@levanify/harness-server",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Self-hosted HTTP server: sessions, streaming, keys, approvals.",
   "type": "module",
   "license": "Apache-2.0",
@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@agent-access/client": "file:../../vendor/agent-access-client-0.1.0-730d183.tgz",
+    "@agent-access/client": "file:../../vendor/agent-access-client-0.3.0.tgz",
     "@hono/node-server": "2.1.13",
     "@levanify/harness-adapters": "workspace:*",
     "@levanify/harness-core": "workspace:*",
@@ -39,6 +39,6 @@
     "directory": "packages/server"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=26"
   }
 }

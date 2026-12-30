@@ -164,6 +164,36 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
       expect(made.trim()).toBe("hello");
     });
 
+    it.each(["command", "edit"] as const)("does not do a declined %s", async (kind) => {
+      const on = await conversation({ tools: "workspace" });
+      const path = join(workspace ?? join(world.root, on, "workspace"), "no.txt");
+      const text = kind === "edit" ? `write ${path} hello` : "shell echo hi > no.txt";
+      const events = await world.turn(on, id, text, {
+        request: () => ({ type: "approval", decision: "deny" }),
+      });
+      expect(ofType(events, "request.opened")).toMatchObject([{ request: { kind } }]);
+      expect(await readdir(join(world.root, on, "workspace"))).toEqual([]);
+      expect(toolsIn(events)).toMatchObject([{ kind, status: "declined" }]);
+      expect(resultIn(events)).toEqual({ status: "completed" });
+    });
+
+    it("asks nobody in a conversation that allows everything", async () => {
+      const settings = { tools: "workspace", approval: "auto" } as const;
+      const on = await conversation({ ...settings, mcpServers: [world.probe] });
+      const folder = join(world.root, on, "workspace");
+      const path = join(workspace ?? folder, "note.txt");
+      for (const text of [
+        `write ${path} hi`,
+        "shell echo hi > made.txt",
+        'mcp add {"a":2,"b":3}',
+      ]) {
+        const events = await world.turn(on, id, text);
+        expect(ofType(events, "request.opened")).toEqual([]);
+        expect(toolsIn(events)).toMatchObject([{ status: "completed" }]);
+      }
+      expect((await readdir(folder)).sort()).toEqual(["made.txt", "note.txt"]);
+    });
+
     it("asks before any command, however harmless", async () => {
       const on = await conversation({ tools: "workspace" });
       const events = await world.turn(on, id, "shell pwd", { request: allow });

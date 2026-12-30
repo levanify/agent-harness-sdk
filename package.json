@@ -5,25 +5,30 @@
   "license": "Apache-2.0",
   "packageManager": "pnpm@10.11.1",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=26"
   },
   "scripts": {
     "install-antigravity": "node packages/harnesses/src/install-antigravity.ts",
     "build-sandbox": "docker build -f sandbox/Dockerfile -t agent-harness-sandbox .",
     "start": "node --env-file-if-exists=.env packages/server/src/main.ts",
     "chat": "pnpm --filter @levanify/harness-example-chat dev",
+    "package": "scripts/package.sh",
     "build": "pnpm --filter './packages/*' build",
+    "standard": "node scripts/standard.mjs",
+    "bench": "node scripts/bench.mjs node evals/switch.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome check --error-on-warnings . && knip",
     "format": "biome check --write .",
     "test": "vitest run",
     "test:sandbox": "pnpm build-sandbox && HARNESS_TEST_SANDBOX=1 vitest run packages/harnesses/test/sandbox",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm standard && node scripts/bench.mjs --check && pnpm lint && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
+    "fast-check": "5.0.1",
     "knip": "6.58.0",
+    "playwright": "1.66.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   }

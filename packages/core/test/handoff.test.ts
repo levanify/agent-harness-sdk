@@ -50,6 +50,57 @@ describe("handoff", () => {
     expect((result?.handoff.omittedItems ?? 0) + (result?.handoff.carriedItems ?? 0)).toBe(23);
   });
 
+  it("keeps what was said before what tools gave, and says that those can be asked again", () => {
+    const tool = (turn: number): Item => ({
+      ...{ type: "tool", id: `t${turn}`, kind: "mcp", server: "tables", name: "read_rows" },
+      ...{ input: { page: turn }, output: `row-${turn} ${"x".repeat(1_500)}` },
+    });
+    const turns = Array.from({ length: 160 }, (_, turn) => [
+      message("user", turn === 3 ? "Never write to Ada." : `question-${turn}.`),
+      tool(turn),
+      message("assistant", `I promise-${turn}.`),
+    ]);
+    const result = buildHandoff(log(...turns.flat()), "full", 60_000);
+    const text = result?.text ?? "";
+    expect(text).toContain("Never write to Ada.");
+    expect(turns.filter((_, turn) => text.includes(`I promise-${turn}.`))).toHaveLength(160);
+    // What room is left goes to the latest results.
+    const rows = turns.flatMap((_, turn) => (text.includes(`row-${turn} `) ? [turn] : []));
+    expect(rows.length).toBeGreaterThan(5);
+    expect(rows).toEqual(rows.map((_, index) => 160 - rows.length + index));
+    expect(text).toContain(`${160 - rows.length} tool results were left out`);
+    expect(result?.handoff).toMatchObject({ omittedItems: 160 - rows.length });
+  });
+
+  it("always says which tools may have done their work, however much was said", () => {
+    const said = Array.from({ length: 200 }, (_, i) =>
+      message(i % 2 ? "assistant" : "user", `${i} ${"x".repeat(500)}`),
+    );
+    const send = (id: string): Item => ({
+      ...{ type: "tool", id, kind: "mcp", server: "bank", name: "send_invoice" },
+      input: { to: id, lines: "Consulting ".repeat(80) },
+    });
+    const events = log(...said.slice(0, 50), send("Ben"), ...said.slice(50), send("Ada")).map(
+      (event) =>
+        event.type === "item.completed" && event.item.type === "tool"
+          ? { ...event, status: "interrupted" as const }
+          : event,
+    );
+    const result = buildHandoff(events, "full", 20_000);
+    for (const id of ["Ada", "Ben"])
+      expect(result?.text).toMatch(
+        new RegExp(
+          String.raw`\[tool bank\.send_invoice \(interrupted\)\]\n\{"to":"${id}".*\nresult: unknown, it may have`,
+        ),
+      );
+    expect(result?.text).not.toContain("tool results were left out");
+  });
+
+  it("does not speak of left out tool results when there are none", () => {
+    const result = buildHandoff(log(message("user", "hello")), "full", 10_000);
+    expect(result?.text).not.toContain("left out");
+  });
+
   it("stays within its limit, whatever it is made of", () => {
     const image = { id: "i", mediaType: "image/png" } as const;
     const items = Array.from({ length: 2_000 }, (_, i): Item => {

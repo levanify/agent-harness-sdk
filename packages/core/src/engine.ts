@@ -13,7 +13,6 @@ import type {
   Owner,
   ToolAccess,
   TurnOutcome,
-  TurnResult,
   Usage,
 } from "./contracts.ts";
 import { HarnessError } from "./errors.ts";
@@ -32,8 +31,10 @@ import type {
   Settle,
   Store,
 } from "./ports.ts";
+import { endUnfinishedTurns } from "./recover.ts";
+import { failure, stopResult } from "./results.ts";
 import { Sessions } from "./sessions.ts";
-import { type ApprovalRecord, Turn, unsaved } from "./turn.ts";
+import { type ApprovalRecord, Turn } from "./turn.ts";
 
 export type EngineOptions = {
   auditApproval?: (event: ApprovalRecord) => void;
@@ -45,6 +46,11 @@ export type EngineOptions = {
   credential(harness: HarnessId, conversation: Conversation): Promise<Credential | undefined>;
   /** The MCP servers this conversation's owner has connected, with their secrets. */
   mcpServers?(conversation: Conversation): Promise<readonly McpServer[]>;
+  /**
+   * Whether its owner may still use this conversation. Asked while a turn runs, and a no ends the turn.
+   * When it throws, nobody knows, and the turn goes on.
+   */
+  mayGoOn?(conversation: Conversation): Promise<boolean>;
   /**
    * Holds what a turn may cost before it starts, or throws to refuse it. Undefined for one that costs
    * nothing. A turn that a crash cuts off is never settled, so what is held has to end by itself.
@@ -81,12 +87,17 @@ const defaults: Limits = {
 
 const nothing: Usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
 
+/** Between two looks at whether the owner of a running turn is still there. */
+const OWNER_CHECK_MS = 10_000;
+
 /** Conversations in one page of a list. */
 const PAGE = 200;
 
 /** Why a conversation takes no message now: its turn runs, or something is being changed. */
 type Work = {
   turn?: Turn;
+  /** The user pressed stop before there was a turn. */
+  stopped?: true;
   /** Never rejects. */
   done: Promise<void>;
 };
@@ -128,32 +139,8 @@ export class Engine {
   }
 
   /** Ends turns that a stopped server left open. Call once, before serving. */
-  async recover(): Promise<void> {
-    for (const { conversationId, turnId } of await this.#options.store.unfinishedTurns()) {
-      const events = await this.#options.store.readLog(conversationId, 0);
-      const settled = new Set(
-        events.flatMap((event) => (event.type === "request.resolved" ? [event.requestId] : [])),
-      );
-      for (const event of events) {
-        if (event.turnId !== turnId || event.type !== "request.opened") continue;
-        if (settled.has(event.request.id)) continue;
-        await this.#options.store.append(conversationId, turnId, {
-          type: "request.resolved",
-          requestId: event.request.id,
-          outcome: "cancelled",
-        });
-      }
-      await this.#options.store.append(conversationId, turnId, {
-        type: "turn.ended",
-        result: {
-          status: "failed",
-          code: "harness",
-          message:
-            "The server restarted during this turn. Check the product history before retrying any changes.",
-        },
-        usage: null,
-      });
-    }
+  recover(): Promise<void> {
+    return endUnfinishedTurns(this.#options.store);
   }
 
   async createConversation(
@@ -207,7 +194,7 @@ export class Engine {
 
   async deleteConversation(id: string): Promise<void> {
     for (let work = this.#work.get(id); work; work = this.#work.get(id)) {
-      work.turn?.stop("user");
+      await this.interrupt(id);
       await work.done;
     }
     await this.#alone(id, async () => {
@@ -221,8 +208,9 @@ export class Engine {
 
   /** Starts a turn and returns at once. Follow it with `events`. */
   send(conversationId: string, message: Message): Promise<{ turnId: string }> {
-    return this.#alone(conversationId, async () => {
+    return this.#alone(conversationId, async (preparing) => {
       const plan = await this.#plan(conversationId, message);
+      if (preparing.stopped) plan.turn.stop("user");
       const done = this.#run(plan)
         .catch((error: unknown) => console.error("A turn's end could not be saved.", error))
         .finally(() => this.#work.delete(conversationId));
@@ -271,6 +259,7 @@ export class Engine {
     }
     const turn = new Turn(
       turnId,
+      model.harness,
       conversation,
       servers,
       this.#options.store,
@@ -288,9 +277,11 @@ export class Engine {
     await turn.answer(requestId, answer);
   }
 
-  /** Does nothing when no turn is running. */
+  /** Also stops a turn that is still being prepared. Does nothing when there is none. */
   async interrupt(conversationId: string): Promise<void> {
-    this.#work.get(conversationId)?.turn?.stop("user");
+    const work = this.#work.get(conversationId);
+    if (work?.turn) work.turn.stop("user");
+    else if (work) work.stopped = true;
   }
 
   /** An image that a message of the conversation refers to. */
@@ -338,7 +329,7 @@ export class Engine {
   }
 
   /** Runs `work` unless the conversation is busy. Checked and reserved in one step. */
-  async #alone<T>(conversationId: string, work: () => Promise<T>): Promise<T> {
+  async #alone<T>(conversationId: string, work: (reserved: Work) => Promise<T>): Promise<T> {
     if (this.#work.has(conversationId))
       throw new HarnessError("conflict", "A turn is running. Wait for it, or stop it first.");
     let finish = () => {};
@@ -348,7 +339,7 @@ export class Engine {
     const reserved: Work = { done };
     this.#work.set(conversationId, reserved);
     try {
-      return await work();
+      return await work(reserved);
     } finally {
       // A turn that `work` has started stays until it ends.
       if (this.#work.get(conversationId) === reserved) this.#work.delete(conversationId);
@@ -363,6 +354,7 @@ export class Engine {
     let outcome: TurnOutcome;
     /** Set when we know exactly what the native session has seen. */
     let seen: Pick<Binding, "sessionId" | "fingerprint"> | undefined;
+    const watch = this.#watchOwner(turn);
     try {
       const binding = await store.getBinding(conversation.id, harness.id);
       turn.log({ type: "turn.started", harness: harness.id, model, ...(effort && { effort }) });
@@ -423,10 +415,11 @@ export class Engine {
       outcome = settled ?? { result: { status: "interrupted" }, usage: null };
       if (settled) seen = { sessionId: session.id, fingerprint };
     } catch (error) {
-      outcome = { result: stopResult(turn) ?? failure(error), usage: null };
+      outcome = { result: stopResult(turn.stopReason) ?? failure(error), usage: null };
     }
+    clearInterval(watch);
 
-    const result = stopResult(turn) ?? outcome.result;
+    const result = stopResult(turn.stopReason) ?? outcome.result;
     if (result.status === "failed") await this.#sessions.close(conversation.id);
     try {
       const { seq } = await turn.end(result, outcome.usage);
@@ -440,6 +433,16 @@ export class Engine {
       // The next message does not wait for it.
       if (settle) this.#settled(settle(outcome.usage ?? (turn.began ? null : nothing)));
     }
+  }
+
+  #watchOwner(turn: Turn) {
+    const look = async () => {
+      const may = await this.#options.mayGoOn?.(turn.conversation).catch(() => true);
+      if (may === false) turn.stop("left");
+    };
+    // At once too, so that `mayGoOn` hears of the owner while they are there.
+    void look();
+    return setInterval(() => void look(), OWNER_CHECK_MS);
   }
 
   /** Undefined when we cannot tell what the session has seen: it did not stop, or not start. */
@@ -473,43 +476,6 @@ export class Engine {
       );
     }
   }
-}
-
-function stopResult(turn: Turn): TurnResult | undefined {
-  switch (turn.stopReason) {
-    case undefined:
-      return undefined;
-    case "user":
-      return { status: "interrupted" };
-    case "silent":
-      return { status: "failed", code: "timeout", message: "The harness stopped responding." };
-    case "too_long":
-      return {
-        status: "failed",
-        code: "timeout",
-        message: "The turn took too long and was stopped.",
-      };
-    case "shutdown":
-      return {
-        status: "failed",
-        code: "harness",
-        message: "The server restarted during this turn.",
-      };
-    case "unsaved":
-      return unsaved;
-  }
-}
-
-function failure(error: unknown): TurnResult {
-  if (error instanceof HarnessError) {
-    return { status: "failed", code: "harness", message: error.message };
-  }
-  console.error("harness failure", error);
-  return {
-    status: "failed",
-    code: "harness",
-    message: "The harness stopped unexpectedly. Try again.",
-  };
 }
 
 function titleFrom(text: string): string {

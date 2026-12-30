@@ -6,7 +6,7 @@ One app on all five SDKs. You talk on the left, to Claude, GPT or Gemini. On the
 
 ## Start
 
-You need Docker (for Office's database), Node 22.19 or later, pnpm, and at least one of Claude Code, Codex and `agy`, signed in. Memory and Brain use `claude -p` with Haiku to sort what they are given. Set `AGENT_MEMORY_LLM` and `AGENT_BRAIN_LLM` to use something else.
+You need Docker (for Office's database), Node 26, pnpm, and at least one of Claude Code, Codex and `agy`, signed in. Memory and Brain use `claude -p` with Haiku to sort what they are given. Set `AGENT_MEMORY_LLM` and `AGENT_BRAIN_LLM` to use something else.
 
 Put Office, Sites, Memory and Brain next to this repository and build them. Office also needs Bun 1.5.0.
 

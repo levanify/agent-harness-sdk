@@ -59,8 +59,9 @@ export function App({ client, me }: { client: HarnessClient; me: Me }) {
     return () => removeEventListener("hashchange", onHash);
   }, [client, attempt]);
 
-  // The first message gives a conversation its title.
-  useEffect(() => void attempt(refresh), [refresh, attempt, chat.running]);
+  // The first message gives a conversation its title. A turn can be over before it was seen to run.
+  const turn = chat.view.turns.at(-1)?.id;
+  useEffect(() => void attempt(refresh), [refresh, attempt, turn, chat.running]);
 
   const open = (next: string | undefined) => {
     location.hash = next ?? "";

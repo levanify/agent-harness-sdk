@@ -1,0 +1,12 @@
+name: Guard
+# Judges a pull request with rules that it cannot change. The original is in agent-kit. Copy it unchanged.
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: guard-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  guard:
+    uses: levanify/agent-kit/.github/workflows/judge.yml@main

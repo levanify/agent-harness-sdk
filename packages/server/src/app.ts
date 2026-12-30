@@ -27,9 +27,19 @@ import {
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
+import { routePath } from "hono/route";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import { asHarnessError, mayOpen, needPerson, ownerFor, type Who, whoAsks } from "./people.ts";
+import { ACTIONS, outcomeOf } from "./actions.ts";
+import {
+  asHarnessError,
+  mayOpen,
+  needPerson,
+  needScope,
+  ownerFor,
+  type Who,
+  whoAsks,
+} from "./people.ts";
 import { productsOf } from "./products.ts";
 import type { Vault } from "./vault.ts";
 
@@ -180,6 +190,23 @@ export function createApp(options: AppOptions) {
     c.header("cache-control", "no-store");
     await next();
   });
+  // Every call of an agent passes here, so every one is reported, however it ended.
+  app.use("/v1/*", async (c, next) => {
+    const started = performance.now();
+    await next();
+    const who = c.get("who");
+    const action = ACTIONS[`${c.req.method} ${routePath(c, -1)}`];
+    if (!("agent" in who) || !action) return;
+    people.record(who, {
+      ...{ action, outcome: outcomeOf(c.res.status), ms: performance.now() - started },
+      // Only of one that was there. What was asked for may be anything.
+      item: c.get("conversation")?.id,
+    });
+  });
+  app.use("/v1/*", async (c, next) => {
+    needScope(c.get("who"), c.req.raw);
+    await next();
+  });
   app.use("/v1/:own{keys|connections|products}/*", async (c, next) => {
     needPerson(c.get("who"));
     await next();
@@ -274,7 +301,9 @@ export function createApp(options: AppOptions) {
     const { organization, ...settings } = await read(c.req.raw, NewBody);
     const owner = ownerFor(c.get("who"), organization);
     if (options.kit && settings.connections === undefined) settings.connections = ["agent-kit"];
-    return c.json(shown(await engine.createConversation(owner, settings)), 201);
+    const made = await engine.createConversation(owner, settings);
+    c.set("conversation", made);
+    return c.json(shown(made), 201);
   });
   app.get("/v1/conversations/:id", (c) => c.json(shown(c.get("conversation"))));
   app.patch("/v1/conversations/:id", async (c) => {
@@ -330,8 +359,13 @@ export function createApp(options: AppOptions) {
       // It was allowed when it began. Whoever may not see it any more is cut off, and told when they
       // connect again.
       const check = setInterval(async () => {
-        const who = await whoAsks(people, origin, c.req.raw).catch(() => undefined);
-        if (!who || !mayOpen(who, c.get("conversation"))) gone.abort();
+        try {
+          const who = await whoAsks(people, origin, c.req.raw);
+          needScope(who, c.req.raw);
+          if (!mayOpen(who, c.get("conversation"))) gone.abort();
+        } catch {
+          gone.abort();
+        }
       }, RECHECK_MS);
       try {
         for await (const event of engine.events(c.get("conversation").id, after, gone.signal)) {

@@ -198,12 +198,12 @@ it("closes a process that nobody has used for a while, and keeps its session", a
 it("lets a harness finish its thought when it is silent only for a moment", async () => {
   const { harness } = fakeHarness("claude", async (_, turn) => {
     for (let count = 0; count < 5; count++) {
-      await pause(20);
+      await pause(150);
       turn.notice("still here");
     }
     return completed;
   });
-  const { engine } = engineWith([harness], { silentTurnMs: 60 });
+  const { engine } = engineWith([harness], { silentTurnMs: 500 });
   const { id } = await engine.createConversation(me);
   await engine.send(id, claude);
   expect((await until(engine, id, "turn.ended")).at(-1)).toMatchObject({

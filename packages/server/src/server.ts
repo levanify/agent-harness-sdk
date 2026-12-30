@@ -21,6 +21,7 @@ import {
 } from "@levanify/harness-core";
 import { createApp } from "./app.ts";
 import { charge, type Prices } from "./credits.ts";
+import { stillThere } from "./people.ts";
 import { connectedProducts } from "./products.ts";
 import { openDatabase, sqliteStore } from "./sqlite.ts";
 import { createVault } from "./vault.ts";
@@ -103,13 +104,19 @@ export async function createHarnessServer(options: ServerOptions) {
       }
       return login && accepts.includes("login") ? { type: "login" } : undefined;
     },
+    mayGoOn: stillThere(people),
     async mcpServers(conversation) {
       if (options.kit) {
         // Threads created before managed mode must not inherit a new organization-wide connection.
         if (!conversation.connections?.includes("agent-kit")) return [];
         return connectedProducts(people, conversation, options.kit);
       }
-      const own = vault.connections(conversation.person);
+      const { person } = conversation;
+      const own = vault.connections(person).map((one) => ({
+        ...one,
+        connected: () =>
+          vault.connections(person).some(({ name, url }) => name === one.name && url === one.url),
+      }));
       const products = await connectedProducts(people, conversation);
       // Whoever gave a connection the name of a product means the connection.
       return [...own, ...products.filter(({ name }) => own.every((one) => one.name !== name))];
@@ -161,6 +168,7 @@ export async function createHarnessServer(options: ServerOptions) {
     async close() {
       await engine.close();
       await gateway.close();
+      await people.recorded();
       db.close();
     },
   };

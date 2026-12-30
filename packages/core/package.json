@@ -1,6 +1,6 @@
 {
   "name": "@levanify/harness-core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Events, model routing, sessions and the engine that switches between native harnesses.",
   "type": "module",
   "license": "Apache-2.0",
@@ -32,6 +32,6 @@
     "directory": "packages/core"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=26"
   }
 }

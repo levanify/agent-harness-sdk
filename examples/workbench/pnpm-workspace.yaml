@@ -4,7 +4,7 @@ onlyBuiltDependencies:
   - bun
 overrides:
   # Not on npm yet, and Office asks for it too.
-  "@agent-access/client": file:../../vendor/agent-access-client-0.1.0-730d183.tgz
+  "@agent-access/client": file:../../vendor/agent-access-client-0.3.0.tgz
   "@office/core": file:../../../agent-office-sdk/packaging/dist/packages/core
   "@office/ooxml": file:../../../agent-office-sdk/packaging/dist/packages/ooxml
   "@office/draw": file:../../../agent-office-sdk/packaging/dist/packages/draw
