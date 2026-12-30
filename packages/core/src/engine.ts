@@ -87,6 +87,8 @@ const PAGE = 200;
 /** Why a conversation takes no message now: its turn runs, or something is being changed. */
 type Work = {
   turn?: Turn;
+  /** The user pressed stop before there was a turn. */
+  stopped?: true;
   /** Never rejects. */
   done: Promise<void>;
 };
@@ -207,7 +209,7 @@ export class Engine {
 
   async deleteConversation(id: string): Promise<void> {
     for (let work = this.#work.get(id); work; work = this.#work.get(id)) {
-      work.turn?.stop("user");
+      await this.interrupt(id);
       await work.done;
     }
     await this.#alone(id, async () => {
@@ -221,8 +223,9 @@ export class Engine {
 
   /** Starts a turn and returns at once. Follow it with `events`. */
   send(conversationId: string, message: Message): Promise<{ turnId: string }> {
-    return this.#alone(conversationId, async () => {
+    return this.#alone(conversationId, async (preparing) => {
       const plan = await this.#plan(conversationId, message);
+      if (preparing.stopped) plan.turn.stop("user");
       const done = this.#run(plan)
         .catch((error: unknown) => console.error("A turn's end could not be saved.", error))
         .finally(() => this.#work.delete(conversationId));
@@ -288,9 +291,11 @@ export class Engine {
     await turn.answer(requestId, answer);
   }
 
-  /** Does nothing when no turn is running. */
+  /** Also stops a turn that is still being prepared. Does nothing when there is none. */
   async interrupt(conversationId: string): Promise<void> {
-    this.#work.get(conversationId)?.turn?.stop("user");
+    const work = this.#work.get(conversationId);
+    if (work?.turn) work.turn.stop("user");
+    else if (work) work.stopped = true;
   }
 
   /** An image that a message of the conversation refers to. */
@@ -338,7 +343,7 @@ export class Engine {
   }
 
   /** Runs `work` unless the conversation is busy. Checked and reserved in one step. */
-  async #alone<T>(conversationId: string, work: () => Promise<T>): Promise<T> {
+  async #alone<T>(conversationId: string, work: (reserved: Work) => Promise<T>): Promise<T> {
     if (this.#work.has(conversationId))
       throw new HarnessError("conflict", "A turn is running. Wait for it, or stop it first.");
     let finish = () => {};
@@ -348,7 +353,7 @@ export class Engine {
     const reserved: Work = { done };
     this.#work.set(conversationId, reserved);
     try {
-      return await work();
+      return await work(reserved);
     } finally {
       // A turn that `work` has started stays until it ends.
       if (this.#work.get(conversationId) === reserved) this.#work.delete(conversationId);
