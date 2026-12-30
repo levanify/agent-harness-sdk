@@ -152,4 +152,35 @@ describe("products of the same people", () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(["removed", "moved to another address"])(
+    "reaches a connection of the person no more once it is %s",
+    async (how) => {
+      const office = await product();
+      try {
+        await restart({ trustedHosts: [new URL(office.url).host] });
+        const client = server.as("mia");
+        await client.putKey(key);
+        await client.putConnection("office", {
+          url: office.url,
+          headers: { authorization: "old" },
+        });
+        const { id } = await client.createConversation();
+        await client.send(id, { model, text: "ask" });
+        await follow(client, id, "request.opened");
+        const url = server.log.starts.at(-1)?.mcpServers[0]?.url ?? "";
+        const call = async () => (await fetch(url, { method: "POST" })).status;
+        // Another one that comes or goes changes nothing.
+        await client.putConnection("sites", { url: "https://sites.example/mcp" });
+        await client.removeConnection("sites");
+        expect(await call()).toBe(200);
+        if (how === "removed") await client.removeConnection("office");
+        else await client.putConnection("office", { url: "https://office.example/mcp" });
+        expect(await call()).toBe(403);
+        expect(office.asked).toEqual(["old"]);
+      } finally {
+        office.stop();
+      }
+    },
+  );
 });
