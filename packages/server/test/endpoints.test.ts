@@ -254,6 +254,7 @@ async function world({ asking = false }: { asking?: boolean | undefined }) {
     "agent for another organization": agent(other, ["read", "write"]),
   };
   return {
+    ...{ id, acme, ada: ada.id },
     async call(route: string, caller: Caller) {
       const { path, body } = example(route);
       const url = path
@@ -292,6 +293,28 @@ function example(route: string): Example {
 }
 
 const routes = Object.keys(examples);
+/** What the admins of an organization read about its agents. A name that changes breaks their reports. */
+const names: Record<string, string> = {
+  "GET /v1/me": "read_me",
+  "GET /v1/models": "list_models",
+  "GET /v1/products": "list_products",
+  "GET /v1/keys": "list_keys",
+  "PUT /v1/keys": "save_key",
+  "DELETE /v1/keys/:type": "remove_key",
+  "GET /v1/connections": "list_connections",
+  "PUT /v1/connections/:name": "save_connection",
+  "DELETE /v1/connections/:name": "remove_connection",
+  "GET /v1/conversations": "list_threads",
+  "POST /v1/conversations": "start_thread",
+  "GET /v1/conversations/:id": "read_thread",
+  "PATCH /v1/conversations/:id": "edit_thread",
+  "DELETE /v1/conversations/:id": "delete_thread",
+  "POST /v1/conversations/:id/messages": "send_turn",
+  "GET /v1/conversations/:id/images/:image": "read_image",
+  "POST /v1/conversations/:id/interrupt": "stop_turn",
+  "POST /v1/conversations/:id/requests/:request": "answer_request",
+  "GET /v1/conversations/:id/events": "follow_thread",
+};
 const writes = (route: string) => !route.startsWith("GET");
 
 it("has an example of every endpoint", () => {
@@ -341,6 +364,44 @@ it.each(routes)("%s is there for whom it is for, and for nobody else", async (ro
     if (caller === "colleague") expect(await state()).toEqual(before);
   }
 });
+
+it.each(routes)(
+  "%s tells Agent Access once what an agent did, and nothing of a person",
+  async (route) => {
+    const { for: kind, asking } = example(route);
+    const { call, id, acme, ada } = await world({ asking });
+    for (const caller of [
+      "reading agent",
+      "agent for another organization",
+      "writing agent",
+    ] as const) {
+      people.actions.length = 0;
+      const answer = await call(route, caller);
+      await answer.body?.cancel();
+      if (kind === "everybody") {
+        expect(people.actions, caller).toEqual([]);
+        continue;
+      }
+      expect(people.actions, caller).toHaveLength(1);
+      const [done] = people.actions;
+      expect(done, caller).toMatchObject({
+        ...{ action: names[route], outcome: answer.ok ? "ok" : "refused", person: ada },
+        ms: expect.any(Number),
+      });
+      if (caller !== "agent for another organization") expect(done?.organization).toBe(acme);
+      if (route === "POST /v1/conversations" && answer.ok)
+        expect(done?.item).toMatch(/^[\w-]{36}$/);
+      // The id that a stranger gives may be anything, so it is not passed on.
+      else expect(done?.item ?? null, caller).toBe(opened(route, answer.status) ? id : null);
+      expect(JSON.stringify(done)).not.toMatch(/Plans|please ask|Renamed|New/);
+    }
+    people.actions.length = 0;
+    await (await call(route, "owner")).body?.cancel();
+    expect(people.actions).toEqual([]);
+  },
+);
+/** Whether the caller got as far as the conversation. */
+const opened = (route: string, status: number) => route.includes("/:id") && status !== 404;
 
 it("creates one conversation for each request, with what it was given", async () => {
   const { call, state } = await world({});
