@@ -58,6 +58,8 @@ export async function start(dataDir: string, options: Partial<ServerOptions> = {
   return {
     baseUrl,
     log,
+    app: server.app,
+    engine: server.engine,
     listen: server.listen,
     as: (name: string) => createHarnessClient({ baseUrl, fetch: browser(cookieOf(name)) }),
     /** With a token, as an agent or a page of another website. */
