@@ -49,6 +49,27 @@ describe("products of the same people", () => {
     }
   });
 
+  it("sends nothing of one organization to a product that now works for another", async () => {
+    const [acme, other] = [people.organization("Acme"), people.organization("Other")];
+    const mia = people.person("mia", acme, other);
+    cookies.set("mia", mia.cookie);
+    const boards = await product();
+    people.project("Whiteboard", boards.url);
+    people.letIn(mia.id, boards.url, acme);
+    const client = server.as("mia");
+    await client.putKey(key);
+    const { id } = await client.createConversation({ organization: acme });
+    await client.send(id, { model, text: "hi" });
+    await follow(client, id, "turn.ended");
+    // The process of the conversation is still there, with the address that it was given.
+    const url = server.log.starts.at(-1)?.mcpServers[0]?.url ?? "";
+    expect((await fetch(url, { method: "POST" })).status).toBe(200);
+    people.letIn(mia.id, boards.url, other);
+    expect((await fetch(url, { method: "POST" })).status).toBe(403);
+    expect(boards.asked).toHaveLength(1);
+    boards.stop();
+  });
+
   it("can be used in conversations for the organization that the person allowed it for", async () => {
     const [acme, other] = [people.organization("Acme"), people.organization("Other")];
     const mia = people.person("mia", acme, other);
