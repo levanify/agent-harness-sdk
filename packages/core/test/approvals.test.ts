@@ -205,6 +205,30 @@ it.each<[string, Partial<ConversationSettings>, boolean]>([
   await engine.close();
 });
 
+it.each(["ask", "auto"] as const)(
+  "runs nothing more in a turn that was stopped, with approval %s",
+  async (approval) => {
+    let more: Promise<boolean> | undefined;
+    const { harness } = fakeHarness("claude", async (_, turn, stopped) => {
+      turn.notice("started");
+      await stopped;
+      // A program that is told to stop may still be about to use a tool.
+      more = turn.approve(add);
+      more.catch(() => {});
+      return completed;
+    });
+    const { engine } = engineWith([harness], {}, { mcpServers: async () => servers });
+    const { id } = await engine.createConversation(me, { approval });
+    await engine.send(id, { ...claude, text: "go" });
+    await until(engine, id, "notice");
+    await engine.interrupt(id);
+    await engine.idle(id);
+    await expect(more).rejects.toThrow("The turn was stopped.");
+    expect(JSON.stringify(await logOf(engine, id))).not.toContain("request.opened");
+    await engine.close();
+  },
+);
+
 it("keeps what was allowed in one conversation out of the person's others", async () => {
   const { engine, id, turn } = await asking();
   const other = await engine.createConversation(me);

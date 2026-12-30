@@ -167,6 +167,9 @@ const item: fc.Arbitrary<Item> = fc.oneof(
   ),
 );
 const status = fc.constantFrom("completed", "failed", "declined", "interrupted");
+const ask = (id: string): Request => ({
+  ...{ type: "approval", id, title: "Run it?", kind: "command", name: "shell" },
+});
 /** A log of some turns, with what a client sees live in between. */
 const history = fc
   .array(fc.array(fc.tuple(item, status), { maxLength: 6 }), { maxLength: 6 })
@@ -181,6 +184,19 @@ const history = fc
           { type: "item.started", item: one, ...at },
           { type: "item.delta", itemId: one.id, delta: "more", ...at },
           { type: "item.completed", item: one, status, ...lasting() },
+          { type: "notice", message: `after ${one.id}`, ...lasting() },
+          { type: "request.opened", request: ask(one.id), ...lasting() },
+          // The rest is answered later or never.
+          ...(status === "declined"
+            ? [
+                {
+                  type: "request.resolved",
+                  requestId: one.id,
+                  outcome: "denied",
+                  ...lasting(),
+                } as const,
+              ]
+            : []),
         ]),
         { type: "turn.ended", result: { status: "completed" }, usage: null, ...lasting() },
       ];
