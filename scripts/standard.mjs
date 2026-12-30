@@ -89,7 +89,7 @@ if (!scripts.check) report("check", "package.json", "Add a `check` script that r
 const reaches = (name, seen = new Set()) => {
   if (seen.has(name) || !scripts[name]) return "";
   seen.add(name);
-  return scripts[name] + " " + Object.keys(scripts).filter((other) => new RegExp(`\\b(run |pnpm |npm run |bun run )${other}(?![\\w:-])`).test(scripts[name])).map((other) => reaches(other, seen)).join(" ");
+  return scripts[name] + " " + Object.keys(scripts).filter((other) => new RegExp(`\\b(run |pnpm |npm run |bun run )${RegExp.escape(other)}(?![\\w:-])`).test(scripts[name])).map((other) => reaches(other, seen)).join(" ");
 };
 const everything = reaches("check").replace(/\becho\b[^&|;]*/g, "");
 for (const name of ["lint", "typecheck"]) if (scripts.check && !(scripts[name] && everything.includes(scripts[name].replace(/\becho\b[^&|;]*/g, "")))) report("check", "package.json", `Add a script \`${name}\` and let \`check\` run it. The standard runs it on code with a mistake, to see that it notices.`);
@@ -125,6 +125,8 @@ for (const [path, { version, dependencies, devDependencies }] of manifests) {
 for (const [path, text] of workflows) {
   if (/node-version:\s*['"]?\d/.test(text)) report("toolchain", path, "Use `node-version-file: .node-version`.");
   for (const [, version] of text.matchAll(/bun-version:\s*['"]?([\d.]+)/g)) if (version !== BUN) report("toolchain", path, `Use Bun ${BUN}.`);
+  for (const [, action] of text.matchAll(/\buses:\s*["']?([^\s"'#]+)/g))
+    if (!/^(\.\/|levanify\/)|@[0-9a-f]{40}$/.test(action)) report("pinned", path, `Pin ${action} to a commit, with its version as a comment. Whoever has a tag can move it.`);
   if (/--prerelease\b|prerelease:\s*true/.test(text)) report("release", path, "Publish plain numbered releases, not prereleases.");
 }
 for (const path of ours.filter((path) => /(^|\/)[^/]*Dockerfile[^/]*$/.test(path)))
