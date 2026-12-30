@@ -33,3 +33,10 @@ it("cannot reach anything else through the gateway", async () => {
   );
   expect(output).toMatch(/\["refused",(404|"refused"),(404|"refused")\]/);
 });
+
+it("sees the files of no other conversation, and leaves nothing behind for one", async () => {
+  await shell("echo mine > /workspace/only-here.txt; echo mine > /tmp/only-here.txt");
+  const output = await shell("find / -name only-here.txt 2>/dev/null; ls -a /workspace; echo end");
+  expect(output).not.toContain("only-here");
+  expect(output).toContain("end");
+});

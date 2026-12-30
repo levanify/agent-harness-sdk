@@ -2,7 +2,9 @@ import { lookup } from "node:dns/promises";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { HarnessError } from "@levanify/harness-core";
+import * as fc from "fast-check";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { cases } from "../../core/test/fake.ts";
 import { type RunningGateway, startGateway } from "../src/index.ts";
 
 const seen: { url: string | undefined; headers: http.IncomingHttpHeaders }[] = [];
@@ -64,6 +66,64 @@ it("lets nothing through but the paths a harness needs", async () => {
   expect(seen.at(-1)?.headers.authorization).toBe("Bearer office");
   revoke();
   expect(await status(office)).toBe(404);
+});
+
+it("reaches nothing but the paths a harness needs, however an address is written", async () => {
+  const { model } = await grant();
+  const { port, pathname } = new URL(model);
+  const all = seen.length;
+  const start = fc.constantFrom("", "v1", "v1/models", "v1/messages", "v1/messages/count_tokens");
+  const part = fc.oneof(
+    fc.constantFrom(
+      "v1",
+      "messages",
+      "models",
+      "files",
+      "batches",
+      "admin",
+      "base",
+      "mcp",
+      "model",
+    ),
+    fc.constantFrom("..", ".", "%2e%2e", "%2E.", "", "\\", "..;", "%5c", "%2f", "@evil", "?", "#"),
+  );
+  await fc.assert(
+    fc.asyncProperty(
+      fc.constantFrom("GET", "POST", "PUT", "DELETE"),
+      fc
+        .tuple(start, fc.array(part, { maxLength: 5 }))
+        .map(([start, parts]) => [start, ...parts].join("/")),
+      async (method, path) => {
+        const before = seen.length;
+        // As it is. `fetch` would tidy the address before it sends it.
+        await new Promise<void>((done, fail) => {
+          http
+            .request({ host: "127.0.0.1", port, method, path: `${pathname}/${path}` }, (answer) =>
+              answer.resume().on("end", done),
+            )
+            .on("error", fail)
+            .end();
+        });
+        for (const { url } of seen.slice(before))
+          expect(`${method} ${url}`).toMatch(
+            /^(POST \/base\/v1\/messages(\/count_tokens)?|GET \/base\/v1\/models(\/[^/?]+)?)(\?.*)?$/,
+          );
+      },
+    ),
+    cases(300),
+  );
+  // Some of them were addresses that a harness needs.
+  expect(seen.length).toBeGreaterThan(all);
+});
+
+it("gives the addresses of one session nothing of another", async () => {
+  const [one, two] = [await grant(), await grant()];
+  expect(one.model).not.toBe(two.model);
+  one.revoke();
+  const status = async (url: string) => (await fetch(url)).status;
+  expect([await status(one.office), await status(`${one.model}/v1/models`)]).toEqual([404, 404]);
+  expect([await status(two.office), await status(`${two.model}/v1/models`)]).toEqual([200, 200]);
+  two.revoke();
 });
 
 it("does not follow a redirect", async () => {
