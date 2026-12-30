@@ -47,17 +47,17 @@ export async function connectedProducts(
   { person, organization }: { person: string; organization: string | null },
   kit?: string,
 ): Promise<McpServer[]> {
+  const { passes } = people;
+  if (!passes) return [];
   const products = await productsOf(people, person, "", kit);
   return products
     .filter(({ allowed }) => allowed && allowed.organization === organization)
     .map(({ name, label, url }) => {
       const passHeaders = async () => {
-        const pass = await people.passes?.get(person, url);
-        const current =
-          kit && pass
-            ? (await people.passes?.reachable(person))?.find((p) => p.resource === url)?.allowed
-            : undefined;
-        if (!pass || (kit && (!current || current.organization !== organization)))
+        const pass = await passes.get(person, url);
+        // A pass works for the organization that the person chose last, which may be another by now.
+        const now = (await passes.reachable(person)).find(({ resource }) => resource === url);
+        if (!pass || !now?.allowed || now.allowed.organization !== organization)
           throw new HarnessError("forbidden", `The user does not let us use ${label} any more.`);
         return { authorization: `Bearer ${pass.token}` };
       };
