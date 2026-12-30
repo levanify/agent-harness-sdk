@@ -1,6 +1,9 @@
-import type { People } from "@agent-access/client";
+import { AccessError, type People } from "@agent-access/client";
 import { HarnessError, type McpServer, type Product } from "@levanify/harness-core";
 import { z } from "zod";
+
+/** How long a yes still counts while Agent Access cannot be reached. */
+const OUTAGE_MS = 60_000;
 
 /** A name as connections have it, made of what people call the product. */
 function nameOf(label: string, taken: ReadonlySet<string>): string {
@@ -53,11 +56,23 @@ export async function connectedProducts(
   return products
     .filter(({ allowed }) => allowed && allowed.organization === organization)
     .map(({ name, label, url }) => {
+      let allowedAt = Date.now();
+      /** A pass works for the organization that the person chose last, which may be another by now. */
+      const isAllowed = async () => {
+        try {
+          const now = (await passes.reachable(person)).find(({ resource }) => resource === url);
+          const allowed = !!now?.allowed && now.allowed.organization === organization;
+          allowedAt = allowed ? Date.now() : 0;
+          return allowed;
+        } catch (error) {
+          const isAway = error instanceof AccessError && error.code === "upstream";
+          if (isAway && Date.now() - allowedAt < OUTAGE_MS) return true;
+          throw error;
+        }
+      };
       const passHeaders = async () => {
         const pass = await passes.get(person, url);
-        // A pass works for the organization that the person chose last, which may be another by now.
-        const now = (await passes.reachable(person)).find(({ resource }) => resource === url);
-        if (!pass || !now?.allowed || now.allowed.organization !== organization)
+        if (!(await isAllowed()) || !pass)
           throw new HarnessError("forbidden", `The user does not let us use ${label} any more.`);
         return { authorization: `Bearer ${pass.token}` };
       };
