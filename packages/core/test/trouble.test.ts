@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyEvent,
   emptyView,
@@ -183,6 +183,55 @@ describe("when things go wrong at a bad moment", () => {
     const { id } = await engine.createConversation(me);
     await store.updateConversation(id, { tools: "workspace" });
     await expect(engine.send(id, { ...claude, text: "hi" })).rejects.toThrow(/does not offer/);
+  });
+});
+
+describe("somebody who may not go on", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }));
+  afterEach(() => void vi.useRealTimers());
+
+  /** A turn that asks for something and would wait for ever. */
+  async function asking(mayGoOn: () => Promise<boolean>) {
+    const { harness } = fakeHarness("claude", async (_, turn) => {
+      await turn.question([]);
+      return completed;
+    });
+    const { engine } = engineWith([harness], {}, { mayGoOn });
+    const { id } = await engine.createConversation(me);
+    await engine.send(id, { ...claude, text: "clean up" });
+    await until(engine, id, "request.opened");
+    return { engine, id };
+  }
+
+  it("has their running turn ended, with the reason", async () => {
+    let may = true;
+    const { engine, id } = await asking(async () => may);
+    await vi.advanceTimersByTimeAsync(30_000);
+    may = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await until(engine, id, "turn.ended")).slice(-2)).toMatchObject([
+      { type: "request.resolved", outcome: "cancelled" },
+      { result: { status: "failed", message: expect.stringContaining("no longer") } },
+    ]);
+  });
+
+  it("is asked about for as long as a turn runs, and not after", async () => {
+    let asked = 0;
+    const { engine, id } = await asking(async () => {
+      asked++;
+      // Nobody can say. That is not a no.
+      throw new Error("away");
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(asked).toBeGreaterThanOrEqual(3);
+    await engine.interrupt(id);
+    expect((await until(engine, id, "turn.ended")).at(-1)).toMatchObject({
+      result: { status: "interrupted" },
+    });
+    await engine.idle(id);
+    const before = asked;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(asked).toBe(before);
   });
 });
 

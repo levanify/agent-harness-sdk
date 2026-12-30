@@ -1,6 +1,7 @@
 import { hostApp, signHostPerson } from "@agent-access/client";
 import { createHarnessClient } from "@levanify/harness-client";
 import { describe, expect, it, vi } from "vitest";
+import { logOf } from "../../core/test/fake.ts";
 import { projectOf } from "../src/index.ts";
 import { cookies, follow, key, model, ORIGIN, people, restart, server } from "./support.ts";
 
@@ -77,6 +78,70 @@ describe("people, organizations and agents", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     vi.useRealTimers();
     await expect(stream).rejects.toMatchObject({ status: 404 });
+  });
+
+  it.each(["leaves the organization", "is removed"])(
+    "ends a running turn when its person %s",
+    async (how) => {
+      const { one, mia } = acme();
+      const client = server.as("mia");
+      await client.putKey(key);
+      const { id } = await client.createConversation({ organization: one });
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      try {
+        await client.send(id, { model, text: "ask" });
+        await follow(client, id, "request.opened");
+        if (how === "is removed") people.remove(mia.id);
+        else people.leave(mia.id, one);
+        // They cannot stop it themselves any more.
+        await expect(client.interrupt(id)).rejects.toThrow();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await server.engine.idle(id);
+        const log = await logOf(server.engine, id);
+        expect(log.at(-1)).toMatchObject({ type: "turn.ended", result: { status: "failed" } });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([
+    ["goes on", "cannot say who is still there", false],
+    ["ends", "says that the person is gone", true],
+  ] as const)("a running turn %s when the app %s", async (how, _, listed) => {
+    const secret = "a secret of at least thirty-two characters";
+    let there = true;
+    const ann = { id: "ann-1", name: "Ann" };
+    const signIn = { ...projectOf(ORIGIN), secret, signInUrl: "https://app.example/chat" };
+    const directory: NonNullable<Parameters<typeof hostApp>[0]["directory"]> = {
+      call: () => Promise.reject(new Error("Not needed here.")),
+      identity: async () =>
+        there
+          ? {
+              person: { ...ann, email: "", confirmed: true },
+              ...{ organizations: [], principals: ["person:ann-1"], signedOutAt: null },
+            }
+          : null,
+    };
+    await restart({ people: hostApp({ ...signIn, ...(listed && { directory }) }) });
+    const client = server.with(await signHostPerson(secret, ORIGIN, ann));
+    await client.putKey(key);
+    const { id } = await client.createConversation();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      await client.send(id, { model, text: "ask" });
+      const request = (await follow(client, id, "request.opened")).at(-1);
+      if (request?.type !== "request.opened") throw new Error();
+      there = false;
+      await vi.advanceTimersByTimeAsync(20_000);
+      if (how === "goes on")
+        await client.answer(id, request.request.id, { type: "approval", decision: "allow" });
+      expect((await follow(client, id, "turn.ended")).at(-1)).toMatchObject({
+        result: { status: how === "goes on" ? "completed" : "failed" },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("signs in people of the app it is part of, also from the app's own pages", async () => {
