@@ -72,6 +72,30 @@ describe("handoff", () => {
     expect(result?.handoff).toMatchObject({ omittedItems: 160 - rows.length });
   });
 
+  it("always says which tools may have done their work, however much was said", () => {
+    const said = Array.from({ length: 200 }, (_, i) =>
+      message(i % 2 ? "assistant" : "user", `${i} ${"x".repeat(500)}`),
+    );
+    const send = (id: string): Item => ({
+      ...{ type: "tool", id, kind: "mcp", server: "bank", name: "send_invoice" },
+      input: { to: id, lines: "Consulting ".repeat(80) },
+    });
+    const events = log(...said.slice(0, 50), send("Ben"), ...said.slice(50), send("Ada")).map(
+      (event) =>
+        event.type === "item.completed" && event.item.type === "tool"
+          ? { ...event, status: "interrupted" as const }
+          : event,
+    );
+    const result = buildHandoff(events, "full", 20_000);
+    for (const id of ["Ada", "Ben"])
+      expect(result?.text).toMatch(
+        new RegExp(
+          String.raw`\[tool bank\.send_invoice \(interrupted\)\]\n\{"to":"${id}".*\nresult: unknown, it may have`,
+        ),
+      );
+    expect(result?.text).not.toContain("tool results were left out");
+  });
+
   it("does not speak of left out tool results when there are none", () => {
     const result = buildHandoff(log(message("user", "hello")), "full", 10_000);
     expect(result?.text).not.toContain("left out");
