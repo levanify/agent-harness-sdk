@@ -27,7 +27,6 @@ import {
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
-import { routePath } from "hono/route";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { ACTIONS, outcomeOf } from "./actions.ts";
@@ -190,19 +189,22 @@ export function createApp(options: AppOptions) {
     c.header("cache-control", "no-store");
     await next();
   });
-  // Every call of an agent passes here, so every one is reported, however it ended.
-  app.use("/v1/*", async (c, next) => {
-    const started = performance.now();
-    await next();
-    const who = c.get("who");
-    const action = ACTIONS[`${c.req.method} ${routePath(c, -1)}`];
-    if (!("agent" in who) || !action) return;
-    people.record(who, {
-      ...{ action, outcome: outcomeOf(c.res.status), ms: performance.now() - started },
-      // Only of one that was there. What was asked for may be anything.
-      item: c.get("conversation")?.id,
+  // Every call of an agent passes here, so every one is reported, however it ended. Each route has its
+  // name from the start: in an app with a Hono of its own, nothing can ask later which route it was.
+  for (const [route, action] of Object.entries(ACTIONS)) {
+    const [method = "", path = ""] = route.split(" ");
+    app.on(method, path, async (c, next) => {
+      const started = performance.now();
+      await next();
+      const who = c.get("who");
+      if (!("agent" in who)) return;
+      people.record(who, {
+        ...{ action, outcome: outcomeOf(c.res.status), ms: performance.now() - started },
+        // Only of one that was there. What was asked for may be anything.
+        item: c.get("conversation")?.id,
+      });
     });
-  });
+  }
   app.use("/v1/*", async (c, next) => {
     needScope(c.get("who"), c.req.raw);
     await next();

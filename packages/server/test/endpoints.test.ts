@@ -1,10 +1,13 @@
-import { join } from "node:path";
+import { cp } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type {
   ClientConversation,
   LogEvent,
   SavedConnection,
   SavedKey,
 } from "@levanify/harness-client";
+import { Hono } from "hono";
 import { expect, it, vi } from "vitest";
 import { pictures } from "../../harnesses/test/setup.ts";
 import { openDatabase, sqliteStore } from "../src/index.ts";
@@ -404,6 +407,26 @@ it.each(routes)(
 /** Whether the caller got as far as the conversation. An agent that may only read is stopped before. */
 const opened = (route: string, status: number, caller: Caller) =>
   route.includes("/:id") && status !== 404 && !(caller === "reading agent" && writes(route));
+
+it("works and tells Agent Access the same inside an app with a Hono of its own", async () => {
+  // Installed beside Harness, an app has another copy of Hono, whose private parts are not the same.
+  const copy = join(folder, "hono");
+  await cp(dirname(dirname(fileURLToPath(import.meta.resolve("hono")))), copy, { recursive: true });
+  const { Hono: Other }: typeof import("hono") = await import(
+    pathToFileURL(join(copy, "dist/index.js")).href
+  );
+  expect(Other).not.toBe(Hono);
+  const host = new Other().route("/", server.app).get("*", (c) => c.text("a page of the app"));
+  const ada = people.person("ada");
+  const asks = (headers: Record<string, string>) =>
+    host.request(`${ORIGIN}/v1/conversations`, { headers });
+
+  expect((await asks({ cookie: ada.cookie, origin: ORIGIN })).status).toBe(200);
+  expect(people.actions).toEqual([]);
+  const token = people.allow(ada.id, { organization: null, scopes: ["read"] });
+  expect((await asks({ authorization: `Bearer ${token}` })).status).toBe(200);
+  expect(people.actions).toMatchObject([{ action: "list_threads", outcome: "ok" }]);
+});
 
 it("stops only when Agent Access was told everything", async () => {
   let told = false;
