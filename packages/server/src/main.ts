@@ -6,6 +6,7 @@ import { dockerSandbox } from "@levanify/harness-adapters";
 import { ApiKey } from "@levanify/harness-core";
 import { z } from "zod";
 import { Prices } from "./credits.ts";
+import { bucketFrom, openDatabase } from "./database.ts";
 import { projectOf } from "./people.ts";
 import { createHarnessServer } from "./server.ts";
 
@@ -19,6 +20,11 @@ const parsed = z
   .object({
     HARNESS_MASTER_KEY: z.string().min(32),
     HARNESS_DATA_DIR: z.string().default(".data"),
+    DATABASE_URL: z
+      .url({ protocol: /^postgres(ql)?$/, error: "Use postgres://user:password@host/database." })
+      .optional(),
+    DATABASE_POOL: z.coerce.number().int().min(1).optional(),
+    SQLITE_FILE: z.string().min(1).optional(),
     HOST: z.string().default("127.0.0.1"),
     PORT: z.coerce.number().int().default(4700),
     ORIGIN: z.url().optional(),
@@ -88,6 +94,15 @@ function localKey(): string | undefined {
 const ownerKey = localKey();
 const origin = env.ORIGIN ?? `http://localhost:${env.PORT}`;
 
+const { DATABASE_URL, DATABASE_POOL, SQLITE_FILE } = env;
+if (SQLITE_FILE && !DATABASE_URL) {
+  console.error("SQLITE_FILE fills the database that DATABASE_URL names. Set both, or neither.");
+  process.exit(1);
+}
+const database =
+  DATABASE_URL &&
+  (await openDatabase({ url: DATABASE_URL, pool: DATABASE_POOL, sqliteFile: SQLITE_FILE }));
+const bucket = bucketFrom(process.env);
 const server = await createHarnessServer({
   ...(env.KIT_MCP && { kit: env.KIT_MCP }),
   people: readPeople(
@@ -98,6 +113,8 @@ const server = await createHarnessServer({
   ...(env.HARNESS_PRICES && { prices: env.HARNESS_PRICES }),
   masterKey: env.HARNESS_MASTER_KEY,
   dataDir: env.HARNESS_DATA_DIR,
+  ...(database && { database }),
+  ...(bucket && { bucket }),
   origins: env.HARNESS_ORIGINS,
   trustedHosts: env.HARNESS_TRUSTED_HOSTS,
   ...(env.HARNESS_SANDBOX === "docker" && {
@@ -119,6 +136,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
     await server.close();
     await listening.close();
+    if (database) await database.close();
     process.exit(0);
   });
 }

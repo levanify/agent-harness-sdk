@@ -2,11 +2,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Pretend, pretendPeople } from "@agent-access/client/testing";
+import { testDatabase } from "@agent-kit/database/testing";
 import { type ServerType, serve } from "@hono/node-server";
 import { createHarnessClient, type HarnessEvent } from "@levanify/harness-client";
 import { afterEach, beforeEach } from "vitest";
 import { completed, fakeHarness, say } from "../../core/test/fake.ts";
-import { createHarnessServer, projectOf, type ServerOptions } from "../src/index.ts";
+import {
+  createHarnessServer,
+  type Database,
+  openDatabase,
+  projectOf,
+  type ServerOptions,
+} from "../src/index.ts";
 
 /** Each test of a file that imports this has a server of its own, over real HTTP. */
 
@@ -44,7 +51,7 @@ export async function start(dataDir: string, options: Partial<ServerOptions> = {
     return completed;
   });
   const server = await createHarnessServer({
-    ...{ people, origin: ORIGIN, masterKey: "m".repeat(40), dataDir },
+    ...{ people, origin: ORIGIN, masterKey: "m".repeat(40), dataDir, database: db },
     ...(!options.sandbox && { harnesses: [harness] }),
     ...{ trustedHosts: ["localhost:4100"], origins: ["https://chat.example"] },
     ...options,
@@ -75,13 +82,21 @@ export async function start(dataDir: string, options: Partial<ServerOptions> = {
 }
 
 export let folder: string;
+/** Of this test alone. In this process, or on the server in TEST_DATABASE_URL. Outlives a restart. */
+export let db: Database;
+let removeDatabase: () => Promise<void>;
 export let server: Awaited<ReturnType<typeof start>>;
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "harness-server-"));
+  const { url, remove } = await testDatabase();
+  removeDatabase = remove;
+  db = await openDatabase({ url });
   server = await start(folder);
 });
 afterEach(async () => {
   await server.stop();
+  await db.close();
+  await removeDatabase();
   await rm(folder, { recursive: true, force: true });
 });
 
@@ -97,7 +112,7 @@ export async function follow(client: Client, id: string, until: HarnessEvent["ty
   return events;
 }
 
-/** Starts the server of this test again, over the same files. */
+/** Starts the server of this test again, over the same files and database. */
 export async function restart(options: Partial<ServerOptions> = {}) {
   await server.stop();
   server = await start(folder, options);

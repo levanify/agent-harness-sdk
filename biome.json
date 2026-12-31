@@ -210,7 +210,8 @@
                   }
                 ],
                 "paths": {
-                  "node:sqlite": "Only sqlite.ts writes conversations and only vault.ts writes secrets. Add a method there."
+                  "@agent-kit/database": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there.",
+                  "node:sqlite": "Only old-sqlite.ts reads what versions up to 0.4.0 kept. New data goes to Postgres."
                 }
               }
             }
@@ -229,7 +230,11 @@
       }
     },
     {
-      "includes": ["packages/server/src/sqlite.ts", "packages/server/src/vault.ts"],
+      "includes": [
+        "packages/server/src/database.ts",
+        "packages/server/src/store.ts",
+        "packages/server/src/vault.ts"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -241,7 +246,33 @@
                     "group": ["@levanify/harness-client"],
                     "message": "This package may use only what docs/extending.md lists under `Where things are`."
                   }
-                ]
+                ],
+                "paths": {
+                  "node:sqlite": "Only old-sqlite.ts reads what versions up to 0.4.0 kept. New data goes to Postgres."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/server/src/old-sqlite.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@levanify/harness-client"],
+                    "message": "This package may use only what docs/extending.md lists under `Where things are`."
+                  }
+                ],
+                "paths": {
+                  "@agent-kit/database": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there."
+                }
               }
             }
           }
