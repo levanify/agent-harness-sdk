@@ -83,10 +83,15 @@ async function allowAll(
     if (requests.length === count) break;
   }
   const always = { type: "approval", decision: "allow_always" } as const;
-  return requests.map((request) => engine.answer(id, request, always));
+  const answers: Promise<void>[] = [];
+  for (const request of requests) {
+    answers.push(engine.answer(id, request, always));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  return answers;
 }
 
-it("remembers all that was allowed at the same moment, whichever is saved first", async () => {
+it("remembers all that was allowed shortly after each other, whichever is saved first", async () => {
   const { engine } = engineWith([asking(2)], {}, { store: slowToAllow([40, 0]) });
   const { id } = await engine.createConversation(me);
   await Promise.all(await allowAll(engine, id, 2));

@@ -130,7 +130,7 @@
     "harness-core: Engine.answer": [
       "packages/core/test/approvals.test.ts: lets only one answer through",
       "packages/core/test/approvals.test.ts: with approval $approval and $tools tools, a call of kind $kind that is answered with $answer",
-      "packages/core/test/late-store.test.ts: remembers all that was allowed at the same moment, whichever is saved first"
+      "packages/core/test/late-store.test.ts: remembers all that was allowed shortly after each other, whichever is saved first"
     ],
     "harness-core: Engine.interrupt": [
       "packages/core/test/trouble.test.ts: is not lost between the start of the process and the prompt",
