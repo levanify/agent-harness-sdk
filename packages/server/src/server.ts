@@ -90,7 +90,7 @@ export async function createHarnessServer(options: ServerOptions) {
   }
   const dataDir = resolve(options.dataDir);
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
-  // A SQLite file with this name, from version 0.4.0, moves by itself.
+  // A SQLite file with this name, from version 0.4.1, moves by itself.
   const db = options.database ?? (await openDatabase({ url: join(dataDir, "harness.db") }));
   const files = openFiles(db, options.bucket);
   const vault = createVault(db, options.masterKey);

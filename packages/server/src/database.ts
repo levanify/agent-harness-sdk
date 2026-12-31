@@ -55,11 +55,11 @@ export const MIGRATIONS = [
 ];
 
 export type DatabaseSettings = {
-  /** `postgres://...`, a folder for the one that is built in, `memory:`, or the SQLite file of version 0.4.0. */
+  /** `postgres://...`, a folder for the one that is built in, `memory:`, or the SQLite file of version 0.4.1. */
   url: string;
   /** Most connections to a server at once. */
   pool?: number | undefined;
-  /** Fills a new database on a server from the SQLite file of version 0.4.0. */
+  /** Fills a new database on a server from the SQLite file of version 0.4.1. */
   sqliteFile?: string | undefined;
 };
 

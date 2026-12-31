@@ -104,7 +104,7 @@ interface Sandbox {
 - **Whose it is.** Each conversation has its owner, and its organization in a column of its own. Null means that it belongs to the person alone. Keys and connections belong to the person.
 - **Images** are files of `openFiles`: in the database, or in a bucket when one is set. Each hour the server removes from the bucket what nothing refers to any more.
 
-[database.ts](../packages/server/src/database.ts) has the list of steps that make the tables. The missing ones run in one transaction when the server starts. A server refuses a database from a newer server. [old-sqlite.ts](../packages/server/src/old-sqlite.ts) reads the SQLite file of v0.4.0 and older, once. It refuses one from before Agent Access, whose users nobody can match.
+[database.ts](../packages/server/src/database.ts) has the list of steps that make the tables. The missing ones run in one transaction when the server starts. A server refuses a database from a newer server. [old-sqlite.ts](../packages/server/src/old-sqlite.ts) reads the SQLite file of v0.4.1 and older, once. It refuses one from before Agent Access, whose users nobody can match.
 
 ## Security model
 

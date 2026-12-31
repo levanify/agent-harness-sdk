@@ -89,7 +89,7 @@ it("uses the owner key that it was given, and does not print it", async () => {
   expect((await server.ended).output).not.toContain(mine);
 });
 
-it("shows what version 0.4.0 kept in its SQLite file, and keeps it over a restart", async () => {
+it("shows what version 0.4.1 kept in its SQLite file, and keeps it over a restart", async () => {
   const mine = "an-owner-key-of-my-own-that-is-long";
   const file = join(folder, "data", "harness.db");
   await mkdir(join(folder, "data"));

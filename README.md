@@ -212,7 +212,7 @@ DATABASE_URL=postgres://user:password@host/harness
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `DATABASE_URL`                                                                        | A Postgres server. The login has to own its database, and needs no other rights |
 | `DATABASE_POOL`                                                                       | Most connections to it. 5 if not set                                            |
-| `SQLITE_FILE`                                                                         | Fills a new, empty database from the `harness.db` of v0.4.0 or older            |
+| `SQLITE_FILE`                                                                         | Fills a new, empty database from the `harness.db` of v0.4.1 or older            |
 | `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Where images go. Without a bucket they are in the database                      |
 
 The [Dockerfile](Dockerfile) makes an image of the server with the three harness programs. Build it yourself and do not publish it, because Claude Code's licence does not allow that:

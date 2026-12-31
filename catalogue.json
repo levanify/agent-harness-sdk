@@ -228,7 +228,7 @@
       "packages/server/test/store.test.ts: gives no secret to another owner, name or master key, even when rows are swapped"
     ],
     "harness-server: openDatabase": [
-      "packages/server/test/store.test.ts: moves what versions up to 0.4.0 wrote, once, and leaves the file as it was",
+      "packages/server/test/store.test.ts: moves what versions up to 0.4.1 wrote, once, and leaves the file as it was",
       "packages/server/test/store.test.ts: refuses a file of version %i, and leaves it alone",
       "packages/server/test/store.test.ts: has not changed a step that was released"
     ],
@@ -329,7 +329,7 @@
     "pnpm start": [
       "packages/server/test/main.test.ts: starts on this computer with a key that it makes once, and stops when asked",
       "packages/server/test/main.test.ts: does not start with %s, and says why",
-      "packages/server/test/main.test.ts: shows what version 0.4.0 kept in its SQLite file, and keeps it over a restart"
+      "packages/server/test/main.test.ts: shows what version 0.4.1 kept in its SQLite file, and keeps it over a restart"
     ],
     "pnpm chat": [
       "examples/chat/test/chat.test.ts: shows a conversation as it happens, and again after a reload"

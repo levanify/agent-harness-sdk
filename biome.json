@@ -211,7 +211,7 @@
                 ],
                 "paths": {
                   "@agent-kit/database": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there.",
-                  "node:sqlite": "Only old-sqlite.ts reads what versions up to 0.4.0 kept. New data goes to Postgres."
+                  "node:sqlite": "Only old-sqlite.ts reads what versions up to 0.4.1 kept. New data goes to Postgres."
                 }
               }
             }
@@ -248,7 +248,7 @@
                   }
                 ],
                 "paths": {
-                  "node:sqlite": "Only old-sqlite.ts reads what versions up to 0.4.0 kept. New data goes to Postgres."
+                  "node:sqlite": "Only old-sqlite.ts reads what versions up to 0.4.1 kept. New data goes to Postgres."
                 }
               }
             }

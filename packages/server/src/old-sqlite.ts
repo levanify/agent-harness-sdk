@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 /**
- * How versions up to 0.4.0 kept their data: in a SQLite file. It is only read, to move it to Postgres. Its
+ * How versions up to 0.4.1 kept their data: in a SQLite file. It is only read, to move it to Postgres. Its
  * steps never change any more.
  */
 

@@ -104,7 +104,7 @@ it("keeps images in a bucket when there is one", async () => {
   storage.close();
 });
 
-/** A file as versions up to 0.4.0 left it. */
+/** A file as versions up to 0.4.1 left it. */
 async function oldFile(more = "") {
   const path = join(folder, "harness.db");
   const old = new DatabaseSync(path);
@@ -124,7 +124,7 @@ async function taker(path: string) {
   return { open, remove };
 }
 
-it("moves what versions up to 0.4.0 wrote, once, and leaves the file as it was", async () => {
+it("moves what versions up to 0.4.1 wrote, once, and leaves the file as it was", async () => {
   const work = { ...conversation, id: "w", owner: "member:acme:ada", organization: "acme" };
   const { path, hash } = await oldFile(`
     INSERT INTO conversations VALUES ('w', 'member:acme:ada', '2026-01-03', '${JSON.stringify(work)}');
