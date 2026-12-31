@@ -34,6 +34,58 @@ jobs:
       # Exactly what an agent runs before it is done. The browser test uses the Chrome of the runner.
       - run: pnpm check
 
+  postgres:
+    name: The same on a Postgres server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run packages/server
+        env:
+          TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+
+  image:
+    name: The image builds and starts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # It is not published: it has Claude Code in it, whose licence does not allow that.
+      - run: docker build --tag harness .
+      - name: It starts and answers, with a database of its own and with one on a server
+        run: |
+          start() {
+            docker run --detach --name "$1" --network host --env PORT="$2" --env ORIGIN="http://localhost:$2" \
+              --env HARNESS_MASTER_KEY="$(openssl rand -hex 32)" --env OWNER_KEY="$(openssl rand -hex 32)" "${@:3}" harness
+            curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors \
+              "http://localhost:$2/healthz" || { docker logs "$1"; exit 1; }
+          }
+          start alone 4700
+          start hosted 4701 --env DATABASE_URL=postgres://postgres:test@localhost:5432/postgres
+          docker stop alone hosted
+
   sandbox:
     name: Harnesses in Docker
     runs-on: ubuntu-24.04
