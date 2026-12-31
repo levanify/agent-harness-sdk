@@ -105,11 +105,14 @@ export type Binding = {
 /** Where a page of conversations ended: its last one. */
 export type PageEnd = Pick<Conversation, "updatedAt" | "id">;
 
-/** Keeps conversations. Another one is right when it passes `test/store-contract.ts`. */
+/**
+ * Keeps conversations. Calls may come at the same moment, and one that fails may still have been saved, as
+ * when the answer of a server is lost. Another one is right when it passes `test/store-contract.ts`.
+ */
 export interface Store {
   createConversation(conversation: Conversation): Promise<void>;
   getConversation(id: string): Promise<Conversation | undefined>;
-  /** Does nothing when there is no such conversation. */
+  /** Does nothing when there is no such conversation. Leaves the rest as it is at that moment. */
   updateConversation(
     id: string,
     change: Partial<Omit<Conversation, "id" | keyof Owner>>,
@@ -125,7 +128,10 @@ export interface Store {
     limit: number,
     after?: PageEnd,
   ): Promise<Conversation[]>;
-  /** Gives the event the conversation's next `seq`, from 1. */
+  /**
+   * Gives the event the conversation's next `seq`, from 1. Whoever can read an event can read all before it.
+   * A turn ends once: after its first `turn.ended`, another one changes nothing and gives back the first.
+   */
   append(conversationId: string, turnId: string, body: LogEventBody): Promise<LogEvent>;
   /** In order of `seq`, without `after` itself. */
   readLog(conversationId: string, after: number): Promise<LogEvent[]>;

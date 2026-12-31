@@ -64,6 +64,8 @@ export class Turn implements TurnContext {
     { request: Request; resolve(answer: Answer): void; reject(error: Error): void }
   >();
   #queue: Promise<unknown> = Promise.resolve();
+  /** One after the other, because of two at once a database may finish the older one last. Never rejects. */
+  #allowing: Promise<void> = Promise.resolve();
   /** The log lacks something that happened. */
   #unsaved = false;
   #ended = false;
@@ -221,6 +223,11 @@ export class Turn implements TurnContext {
     });
   }
 
+  /** Nothing can happen in it any more. Its last events may still be on their way to the database. */
+  get ended(): boolean {
+    return this.#ended;
+  }
+
   get #over(): boolean {
     return this.stopReason !== undefined || this.#ended;
   }
@@ -244,9 +251,13 @@ export class Turn implements TurnContext {
     if (waiting.request.type === "approval" && isLasting(answer)) {
       const scope = scopeOf(waiting.request, this.servers);
       if (scope === undefined) return;
-      const allowed = [...new Set([...this.conversation.allowed, scope])];
-      this.conversation.allowed = allowed;
-      await this.#store.updateConversation(this.conversation.id, { allowed });
+      const { id, allowed } = this.conversation;
+      this.conversation.allowed = [...new Set([...allowed, scope])];
+      const saved = this.#allowing.then(() =>
+        this.#store.updateConversation(id, { allowed: this.conversation.allowed }),
+      );
+      this.#allowing = saved.catch(() => {});
+      await saved;
     }
   }
 
@@ -275,6 +286,8 @@ export class Turn implements TurnContext {
     clearTimeout(this.#silence);
     clearTimeout(this.#length);
     await this.#queue;
+    // Whoever changes the settings next must find it saved.
+    await this.#allowing;
     // Without this event the turn runs for ever in every client, so it is worth a few tries.
     for (const wait of RETRY_MS) {
       try {

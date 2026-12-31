@@ -25,7 +25,7 @@ export class Feed {
     conversationId: string,
     after: number,
     signal: AbortSignal | undefined,
-    past: () => Promise<LogEvent[]>,
+    past: (after: number) => Promise<LogEvent[]>,
     /** An `item.started` for each item under way at the moment of the call. */
     underWay: () => HarnessEvent[],
   ): AsyncGenerator<HarnessEvent> {
@@ -43,7 +43,7 @@ export class Feed {
     this.#listeners.set(conversationId, listeners.add(listen));
     try {
       // First listen, then read, so that nothing falls in between.
-      const stored = await past();
+      const stored = await past(after);
       const log = [...stored, ...queue.filter(isLogEvent)];
       const done = new Set(
         log.flatMap((event) => (event.type === "item.completed" ? [itemOf(event)] : [])),
@@ -60,6 +60,9 @@ export class Feed {
           // An event can be read from the log just before it is published.
           if (isLogEvent(event)) {
             if (event.seq <= seen) continue;
+            // One was saved and never published: the answer of the database got lost.
+            if (event.seq > seen + 1)
+              for (const missed of await past(seen)) if (missed.seq < event.seq) yield missed;
             seen = event.seq;
           }
           yield event;

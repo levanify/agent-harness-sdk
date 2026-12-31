@@ -305,7 +305,14 @@ export class Engine {
       conversationId,
       after,
       signal,
-      () => this.#options.store.readLog(conversationId, after),
+      async (from) => {
+        const { store } = this.#options;
+        const log = await store.readLog(conversationId, from);
+        // Deleted just before we listened, so nobody would end this stream.
+        if (!log.length && !(await store.getConversation(conversationId)))
+          this.#feed.end(conversationId);
+        return log;
+      },
       () => this.#work.get(conversationId)?.turn?.underWay() ?? [],
     );
   }
@@ -330,6 +337,9 @@ export class Engine {
 
   /** Runs `work` unless the conversation is busy. Checked and reserved in one step. */
   async #alone<T>(conversationId: string, work: (reserved: Work) => Promise<T>): Promise<T> {
+    // Whoever has just read that a turn ended may go on, though what its session has seen is still being saved.
+    for (let last = this.#work.get(conversationId); last?.turn?.ended; )
+      last = await last.done.then(() => this.#work.get(conversationId));
     if (this.#work.has(conversationId))
       throw new HarnessError("conflict", "A turn is running. Wait for it, or stop it first.");
     let finish = () => {};

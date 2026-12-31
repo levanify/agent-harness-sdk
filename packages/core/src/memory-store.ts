@@ -39,6 +39,10 @@ export function memoryStore(): Store {
     },
     async append(conversationId, turnId, body) {
       const log = logs.get(conversationId) ?? [];
+      const ended =
+        body.type === "turn.ended" &&
+        log.find((event) => event.type === "turn.ended" && event.turnId === turnId);
+      if (ended) return ended;
       const time = new Date().toISOString();
       const event = structuredClone({ seq: log.length + 1, time, conversationId, turnId, ...body });
       logs.set(conversationId, [...log, event]);
