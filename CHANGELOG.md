@@ -1,3 +1,9 @@
+# v0.4.1 · Works inside your own app again
+
+- Harness works inside an app that has its own copy of Hono, as `app.route("/", harness.app)`. In v0.4.0 every request of somebody signed in ended with an error there.
+- Agent Access is told what agents do also when your app has a page for every other address. In v0.4.0 nothing was reported there, and nobody was told.
+- Nothing else changed since v0.4.0. If you run Harness as a server of its own, you had neither fault.
+
 # v0.4.0 · Asks again when it should
 
 - A conversation uses a product, such as Whiteboard, only while the product works for the organization of that conversation. Before, a running conversation went on when you allowed the product for another of your organizations, and could show it what was said for the first.
