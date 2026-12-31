@@ -30,7 +30,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run random sqlite gateway --test-timeout 900000
+      - run: pnpm vitest run random store gateway --test-timeout 900000
 
   again:
     # What depends on the moment, such as stopping a program as it starts, fails only now and then.

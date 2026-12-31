@@ -22,12 +22,12 @@ let browser: Browser;
 let page: Page;
 const seen: string[][] = [];
 
+/** Below those that the system gives to whoever asks for any, so no other test gets it before Vite does. */
 const freePort = () =>
   new Promise<number>((done) => {
-    const probe = listen().listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      probe.close(() => done(typeof address === "object" && address ? address.port : 0));
-    });
+    const port = 20_000 + Math.floor(Math.random() * 10_000);
+    const probe = listen().once("error", () => done(freePort()));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => done(port)));
   });
 
 beforeAll(async () => {

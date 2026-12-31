@@ -10,8 +10,19 @@ import type {
 import { Hono } from "hono";
 import { expect, it, vi } from "vitest";
 import { pictures } from "../../harnesses/test/setup.ts";
-import { openDatabase, sqliteStore } from "../src/index.ts";
-import { cookies, folder, follow, key, model, ORIGIN, people, server, start } from "./support.ts";
+import { postgresStore } from "../src/index.ts";
+import {
+  cookies,
+  db,
+  folder,
+  follow,
+  key,
+  model,
+  ORIGIN,
+  people,
+  server,
+  start,
+} from "./support.ts";
 
 /** Every endpoint over HTTP, as everybody who could call it, and twice. */
 
@@ -47,11 +58,13 @@ interface Example {
 }
 
 const office = { url: "https://office.example/mcp", headers: { "x-key": "s3cret" } };
+const health = (path: string): Example => ({
+  ...{ for: "everybody", path, gets: [200, 200] },
+  shows: async (answer) => expect(await answer.json()).toEqual({ ok: true }),
+});
 const examples: Record<string, Example> = {
-  "GET /health": {
-    ...{ for: "everybody", path: "/health", gets: [200, 200] },
-    shows: async (answer) => expect(await answer.json()).toEqual({ ok: true }),
-  },
+  "GET /health": health("/health"),
+  "GET /healthz": health("/healthz"),
   "GET /v1/me": {
     ...{ for: "whoever is known", path: "/v1/me", gets: [200, 200] },
     shows: async (answer) =>
@@ -273,9 +286,7 @@ async function world({ asking = false }: { asking?: boolean | undefined }) {
     /** Everything Ada has. */
     async state(): Promise<State> {
       const conversations = await client.conversations();
-      const db = openDatabase(join(folder, "harness.db"));
-      const log = await sqliteStore(db).readLog(id, 0);
-      db.close();
+      const log = await postgresStore(db).readLog(id, 0);
       return {
         ...{ keys: await client.keys(), connections: await client.connections(), conversations },
         log: conversations.some((one) => one.id === id) ? log : undefined,
@@ -426,6 +437,29 @@ it("works and tells Agent Access the same inside an app with a Hono of its own",
   const token = people.allow(ada.id, { organization: null, scopes: ["read"] });
   expect((await asks({ authorization: `Bearer ${token}` })).status).toBe(200);
   expect(people.actions).toMatchObject([{ action: "list_threads", outcome: "ok" }]);
+});
+
+it("shows and changes nothing of an organization for another one of the same person", async () => {
+  const { call, state, acme } = await world({ asking: true });
+  const ofAcme = async () => {
+    const { conversations, ...rest } = await state();
+    return { ...rest, conversations: conversations.filter((one) => one.organization === acme) };
+  };
+  const before = await ofAcme();
+  expect(before.conversations).toHaveLength(1);
+  for (const route of routes.filter((route) => example(route).for !== "everybody")) {
+    const answer = await call(route, "agent for another organization");
+    const text = await answer.text();
+    for (const { id } of before.conversations) expect(text, route).not.toContain(id);
+    expect(text, route).not.toContain("Plans");
+    expect(await ofAcme(), route).toEqual(before);
+  }
+  const rows = await db.all<{ organization: string; owner: string }>(
+    "SELECT organization, owner FROM conversations",
+  );
+  // The one that was there, and the one that the agent started.
+  expect(new Set(rows.map(({ organization }) => organization)).size).toBe(2);
+  for (const { organization, owner } of rows) expect(owner).toContain(`member:${organization}:`);
 });
 
 it("stops only when Agent Access was told everything", async () => {

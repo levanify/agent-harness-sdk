@@ -13,10 +13,14 @@ Read `docs/design.md` for the reasons, and `docs/extending.md` before you add a 
 | `pnpm format`                 | Formats, and fixes what is safe to fix                                                          |
 | `pnpm test:sandbox`           | Builds the image and runs the real harness programs in Docker                                   |
 | `pnpm start`, `pnpm chat`     | The server, and the example chat in front of it                                                 |
+| `docker build -t harness .`   | The server as an image. Never publish it: it has Claude Code in it                              |
 | `scripts/package.sh <folder>` | Makes the files of a release, installs them in that folder and starts the server once           |
 
 On a Mac, the tests leave out the labs' own programs, because those may open the user's keychain. Run them with
 `pnpm test:sandbox`. Set `HARNESS_TEST_KEYCHAIN=1` to run them outside Docker only when the person whose keychain it is has said so.
+The tests of the server use a Postgres that is built in. With `TEST_DATABASE_URL=postgres://...` they use a server, where calls
+really run at the same moment, so do that after a change to `store.ts` or `vault.ts`. CI does both.
+
 The browser tests use Google Chrome, or the browser that `CHROMIUM` names. `RANDOM_RUNS=50` tries 50 times as many random cases.
 
 ## Where things go
@@ -33,7 +37,7 @@ The browser tests use Google Chrome, or the browser that `CHROMIUM` names. `RAND
 | An endpoint                               | `packages/server/src/app.ts`, `actions.ts`         | an example in `packages/server/test/endpoints.test.ts`       |
 | Who may open what                         | `packages/server/src/people.ts`                    | `packages/server/test/endpoints.test.ts`, `people.test.ts`   |
 | Agent Kit and other products              | `packages/server/src/products.ts`                  | `packages/server/test/products.test.ts`                      |
-| The database                              | a new step in `packages/server/src/sqlite.ts`      | `packages/server/test/sqlite.test.ts`, `store-contract.ts`   |
+| The database                              | a new step in `packages/server/src/database.ts`    | `packages/server/test/store.test.ts`, `store-contract.ts`    |
 | A setting of the server                   | `packages/server/src/main.ts`, `.env.example`      | `packages/server/test/main.test.ts`                          |
 | The browser client and its hooks          | `packages/client/src/`                             | `packages/server/test/client.test.ts`, `examples/chat/test/` |
 
@@ -46,7 +50,8 @@ Every endpoint, exported function and command is in `catalogue.json` with the te
 | `core` uses no other package of ours, `client` and `harnesses` only `core`, `server` not `client` | lint: `noRestrictedImports`                             |
 | `core` and `client` use web APIs only                                                             | lint: `noNodejsModules`                                 |
 | Only `turn.ts` asks the policy. Only `process.ts` and `docker.ts` start programs                  | lint: `noRestrictedImports`                             |
-| Only `sqlite.ts` writes conversations, and only `vault.ts` secrets                                | lint: `noRestrictedImports` on `node:sqlite`            |
+| Only `store.ts` writes conversations, and only `vault.ts` secrets                                 | lint: `noRestrictedImports` on `@agent-kit/database`    |
+| What is written because of what was read has a lock. Nothing else is waited for inside            | `store-contract.ts`, `store.test.ts` with calls at once |
 | Settings come from the environment in `main.ts` only                                              | lint: `noProcessEnv`                                    |
 | No `any`, no lost promise, no import cycle, no forgotten case                                     | lint, and `scripts/standard.mjs --prove`                |
 | A tool runs only when the policy or the user allows it                                            | `approvals.test.ts`, `random.test.ts`, `conformance.ts` |
@@ -54,7 +59,7 @@ Every endpoint, exported function and command is in `catalogue.json` with the te
 | A conversation reaches a product only while that works for its organization                       | `products.test.ts`                                      |
 | Agent Access hears of every call of an agent, with ids and no text                                | `endpoints.test.ts`                                     |
 | No real key reaches a harness, its files or a reply                                               | `conformance.ts`, `gateway.test.ts`, `server.test.ts`   |
-| A released step of the database never changes                                                     | `sqlite.test.ts` with `released/*.sql`                  |
+| A released step of the database never changes                                                     | `store.test.ts` with their hashes                       |
 | Every endpoint, function and command has a test                                                   | `repository.test.ts` with `catalogue.json`              |
 | One version everywhere, with an entry in `CHANGELOG.md`                                           | `repository.test.ts`                                    |
 

@@ -1,11 +1,21 @@
-import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { completed, fakeHarness } from "../../core/test/fake.ts";
 import { pictures } from "../../harnesses/test/setup.ts";
 import type { ServerOptions } from "../src/index.ts";
-import { cookieOf, folder, follow, key, model, ORIGIN, restart, server, start } from "./support.ts";
+import {
+  cookieOf,
+  db,
+  folder,
+  follow,
+  key,
+  model,
+  ORIGIN,
+  restart,
+  server,
+  start,
+} from "./support.ts";
 
 describe("the server", () => {
   it("runs a turn and streams it", async () => {
@@ -74,10 +84,12 @@ describe("the server", () => {
         trusted: false,
       },
     ]);
-    for (const file of ["harness.db", "harness.db-wal"]) {
-      const bytes = await readFile(join(folder, file), "latin1");
-      expect(bytes).not.toContain("sk-ant-secret");
-      expect(bytes).not.toContain("office-secret");
+    const rows = await db.all<{ sealed: Uint8Array }>("SELECT * FROM secrets");
+    expect(rows).toHaveLength(2);
+    for (const { sealed, ...open } of rows) {
+      const written = Buffer.from(sealed).toString("latin1") + JSON.stringify(open);
+      expect(written).not.toContain("sk-ant-secret");
+      expect(written).not.toContain("office-secret");
     }
   });
 
@@ -210,6 +222,23 @@ describe("the server", () => {
     });
   });
 
+  it("takes the character 0, which Postgres refuses, in a name and in a title", async () => {
+    const ann = server.as("ann");
+    const { id } = await ann.createConversation();
+    const headers = { cookie: cookieOf("ann") };
+    for (const [path, status] of [
+      [`/${id}%00`, 404],
+      [`/${id}/images/%00`, 404],
+      ["?updatedAt=2026%00&id=a", 200],
+    ] as const) {
+      const answer = await fetch(`${server.baseUrl}/v1/conversations${path}`, { headers });
+      expect(answer.status, path).toBe(status);
+    }
+    expect(await ann.updateConversation(id, { title: "a\u0000b" })).toMatchObject({
+      title: "a\u0000b",
+    });
+  });
+
   it("explains a bad request", async () => {
     const wrong = { title: 5 } as unknown as { title: string };
     await expect(server.as("ann").createConversation(wrong)).rejects.toMatchObject({ status: 400 });
@@ -221,12 +250,8 @@ describe("the server", () => {
     const { id } = await ann.createConversation();
     await ann.send(id, { model, text: "ask" });
     await follow(ann, id, "request.opened");
-    // A copy of the files as they are now is what a crash leaves behind.
-    const { cp } = await import("node:fs/promises");
-    const crashed = join(folder, "crashed");
-    for (const file of ["harness.db", "harness.db-wal"])
-      await cp(join(folder, file), join(crashed, file));
-    const second = await start(crashed);
+    // The database as it is now is what a crash leaves behind.
+    const second = await start(join(folder, "crashed"));
     try {
       const events = await follow(second.as("ann"), id, "turn.ended");
       expect(events.slice(-2)).toMatchObject([

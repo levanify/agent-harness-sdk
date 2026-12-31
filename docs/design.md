@@ -95,9 +95,16 @@ interface Sandbox {
 
 ## Storage
 
-`Store` in [ports.ts](../packages/core/src/ports.ts) is all that the engine asks of a database. [store-contract.ts](../packages/core/test/store-contract.ts) says what it must do, and runs against both the memory store and SQLite.
+`Store` in [ports.ts](../packages/core/src/ports.ts) is all that the engine asks of a database. [store-contract.ts](../packages/core/test/store-contract.ts) says what it must do, and runs against both the memory store and Postgres.
 
-The database has a version. [sqlite.ts](../packages/server/src/sqlite.ts) has a list of steps, each from one version to the next, in one transaction. A server refuses a database from a newer server, and one from before Agent Access, whose users nobody can match.
+[store.ts](../packages/server/src/store.ts) keeps it in Postgres, through `@agent-kit/database`: on a server, or built into this process. Both run the same SQL and the same tests.
+
+- **The order of events.** A client says which event it had last, and gets what came after. So whoever can see event 8 must be able to see 7, for ever. Every change of a conversation takes a lock on that conversation first, and holds it until it is committed. Numbers are then given in the order in which events become visible, without gaps, also when two servers write.
+- **An answer that got lost.** A server can save something and lose the connection before it says so. The end of a turn is tried again, so the store ends each turn only once and gives back the first end. Another event that was saved but never published leaves a gap in the stream. `feed.ts` sees it and reads the log.
+- **Whose it is.** Each conversation has its owner, and its organization in a column of its own. Null means that it belongs to the person alone. Keys and connections belong to the person.
+- **Images** are files of `openFiles`: in the database, or in a bucket when one is set. Each hour the server removes from the bucket what nothing refers to any more.
+
+[database.ts](../packages/server/src/database.ts) has the list of steps that make the tables. The missing ones run in one transaction when the server starts. A server refuses a database from a newer server. [old-sqlite.ts](../packages/server/src/old-sqlite.ts) reads the SQLite file of v0.4.1 and older, once. It refuses one from before Agent Access, whose users nobody can match.
 
 ## Security model
 
@@ -131,5 +138,5 @@ Known limits:
 - Images that a tool returns reach the model, but clients see only its text.
 - Sharing a conversation. `send` would have to say who speaks, and whose keys and products are used.
 - OAuth sign-in to MCP servers outside Agent Access. They need a key or token.
-- More than one server. Running turns and the stream are in one process. The `Store` interface allows another database, but turns would also need to find their server.
+- More than one copy of the server. Running turns, open questions and the stream are in the memory of one process. A second copy could read the conversations, but not stop, answer or follow a turn of the first. It would also end that turn when it starts, because it takes it for one that a crash left open.
 - A finished hosted service: limits for each user. Agent Access has sign-up and billing.

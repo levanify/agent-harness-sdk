@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { testDatabase } from "@agent-kit/database/testing";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 /** `pnpm start` itself: the program that an operator runs, with settings from its environment. */
@@ -37,7 +39,7 @@ function run(settings: Record<string, string>) {
     return ended;
   });
   const wait = async (pattern: RegExp) => {
-    await expect.poll(() => output, { timeout: 20_000 }).toMatch(pattern);
+    await expect.poll(() => output, { timeout: 45_000 }).toMatch(pattern);
     return pattern.exec(output)?.[1] ?? "";
   };
   return { ended, wait, stop: () => child.kill("SIGTERM") };
@@ -87,10 +89,38 @@ it("uses the owner key that it was given, and does not print it", async () => {
   expect((await server.ended).output).not.toContain(mine);
 });
 
+it("shows what version 0.4.1 kept in its SQLite file, and keeps it over a restart", async () => {
+  const mine = "an-owner-key-of-my-own-that-is-long";
+  const file = join(folder, "data", "harness.db");
+  await mkdir(join(folder, "data"));
+  const old = new DatabaseSync(file);
+  const written = await readFile(new URL("released/0.3.0.sql", import.meta.url), "utf8");
+  old.exec(written.replaceAll("person:ada", "person:me"));
+  old.close();
+  const { url, remove } = await testDatabase();
+  stops.push(remove);
+  const settings = {
+    OWNER_KEY: mine,
+    // Alone, it finds the file in its folder. A database on a server is told where it is.
+    ...(url !== "memory:" && { DATABASE_URL: url, SQLITE_FILE: file }),
+  };
+  for (const output of [/Moved \d+ rows from/, /with claude, codex/]) {
+    const server = run(settings);
+    await server.wait(output);
+    const { get } = await signIn(await server.wait(/Agent Harness on (\S+) with/), mine);
+    expect(await get("/v1/conversations")).toMatchObject({ conversations: [{ title: "Plans" }] });
+    server.stop();
+    expect((await server.ended).code).toBe(0);
+  }
+});
+
 it.each([
   ["a master key that is too short", { HARNESS_MASTER_KEY: "short" }, "HARNESS_MASTER_KEY"],
   ["prices that are not JSON", { HARNESS_PRICES: "{" }, "This is not JSON."],
   ["prices without what a turn holds", { HARNESS_PRICES: '{"models":{}}' }, "turn"],
+  ["a database that is not Postgres", { DATABASE_URL: "mysql://localhost/x" }, "DATABASE_URL"],
+  ["half of the settings of a bucket", { S3_BUCKET: "images" }, "S3_ENDPOINT"],
+  ["an old file and no server to fill", { SQLITE_FILE: "harness.db" }, "Set both, or neither"],
   ["a sandbox that does not exist", { HARNESS_SANDBOX: "podman" }, "HARNESS_SANDBOX"],
   ["a sandbox with a login", { HARNESS_SANDBOX: "docker", HARNESS_LOGIN: "true" }, "login"],
   ["Kit without Agent Access", { KIT_MCP: "https://kit.example/mcp" }, "needs Agent Access"],

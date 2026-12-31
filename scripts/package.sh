@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes the files of a release in ./files: the four packages, and the client of Agent Access that the
+# Makes the files of a release in ./files: the four packages, and the two that are not on npm and that the
 # server needs. With a folder as argument it also installs them there and starts the server once.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,7 +8,7 @@ pnpm build
 for name in core harnesses server client; do
   pnpm -C "packages/$name" pack --pack-destination "$PWD/files" >/dev/null
 done
-cp vendor/agent-access-client-*.tgz files/
+cp vendor/*.tgz files/
 files=$PWD/files
 (cd files && shasum -a 256 ./*.tgz | sed 's| \./| |' >SHA256SUMS && cat SHA256SUMS)
 
@@ -21,6 +21,7 @@ const file = (start) => `file:${files}/${readdirSync(files).find((name) => name.
 const use = (...names) => Object.fromEntries(names.map(([name, start]) => [name, file(start)]));
 const inside = use(
   ["@agent-access/client", "agent-access-client"],
+  ["@agent-kit/database", "agent-kit-database"],
   ["@levanify/harness-core", "levanify-harness-core"],
   ["@levanify/harness-adapters", "levanify-harness-adapters"],
 );

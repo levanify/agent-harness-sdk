@@ -48,10 +48,10 @@ export async function startGateway(options: GatewayOptions = {}): Promise<Runnin
     const upstream = grants.get(token)?.get(name);
     const target = upstream && targetOf(upstream, request.method ?? "", rest);
     if (!target) return refuse(response, 404, "Not available through this gateway.");
-    if (upstream.connected?.() === false)
-      return refuse(response, 403, "The user has removed or changed this connection.");
     let passed: Record<string, string> | undefined;
     try {
+      if (upstream.connected && !(await upstream.connected()))
+        return refuse(response, 403, "The user has removed or changed this connection.");
       passed = await upstream.pass?.();
     } catch (error) {
       if (error instanceof HarnessError) return refuse(response, error.status, error.message);

@@ -158,7 +158,8 @@ export function createApp(options: AppOptions) {
   });
   app.notFound((c) => c.json(failure("not_found", "There is nothing here."), 404));
 
-  app.get("/health", (c) => c.json({ ok: true }));
+  // Two names: `/healthz` is what every product of Agent Kit has.
+  for (const path of ["/health", "/healthz"]) app.get(path, (c) => c.json({ ok: true }));
   // Signing in and out, and what tells agents how to.
   app.use(async (c, next) => (await people.handle(c.req.raw)) ?? next());
   if (origins.length > 0) {
@@ -243,9 +244,10 @@ export function createApp(options: AppOptions) {
     c.json({ models: engine.models, tools: engine.tools } satisfies Offer),
   );
 
-  app.get("/v1/keys", (c) =>
-    c.json({
-      keys: vault.keys(c.get("who").person.id).map(
+  app.get("/v1/keys", async (c) => {
+    const keys = await vault.keys(c.get("who").person.id);
+    return c.json({
+      keys: keys.map(
         (key): SavedKey => ({
           type: key.type,
           hint: key.apiKey.slice(-4),
@@ -253,22 +255,23 @@ export function createApp(options: AppOptions) {
           ...("region" in key && { region: key.region }),
         }),
       ),
-    }),
-  );
+    });
+  });
   app.put("/v1/keys", async (c) => {
     const key = await read(c.req.raw, KeyBody);
     if ("baseUrl" in key && key.baseUrl) checkUrl(key.baseUrl);
-    vault.putKey(c.get("who").person.id, key);
+    await vault.putKey(c.get("who").person.id, key);
     return c.body(null, 204);
   });
-  app.delete("/v1/keys/:type", (c) => {
-    vault.removeKey(c.get("who").person.id, parse(KeyType, c.req.param("type")));
+  app.delete("/v1/keys/:type", async (c) => {
+    await vault.removeKey(c.get("who").person.id, parse(KeyType, c.req.param("type")));
     return c.body(null, 204);
   });
 
-  app.get("/v1/connections", (c) =>
-    c.json({
-      connections: vault.connections(c.get("who").person.id).map(
+  app.get("/v1/connections", async (c) => {
+    const connections = await vault.connections(c.get("who").person.id);
+    return c.json({
+      connections: connections.map(
         ({ name, url, headers, trusted }): SavedConnection => ({
           name,
           url,
@@ -276,21 +279,21 @@ export function createApp(options: AppOptions) {
           trusted: trusted ?? false,
         }),
       ),
-    }),
-  );
+    });
+  });
   app.put("/v1/connections/:name", async (c) => {
     if (options.kit)
       throw new HarnessError("forbidden", "This server uses Agent Kit. Connect it under Products.");
     const connection = await read(c.req.raw, ConnectionBody);
     checkUrl(connection.url);
-    vault.putConnection(c.get("who").person.id, {
+    await vault.putConnection(c.get("who").person.id, {
       name: parse(name, c.req.param("name")),
       ...connection,
     });
     return c.body(null, 204);
   });
-  app.delete("/v1/connections/:name", (c) => {
-    vault.removeConnection(c.get("who").person.id, parse(name, c.req.param("name")));
+  app.delete("/v1/connections/:name", async (c) => {
+    await vault.removeConnection(c.get("who").person.id, parse(name, c.req.param("name")));
     return c.body(null, 204);
   });
 

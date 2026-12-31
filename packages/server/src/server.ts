@@ -1,3 +1,4 @@
+import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { People } from "@agent-access/client";
 import { serve } from "@hono/node-server";
@@ -21,9 +22,10 @@ import {
 } from "@levanify/harness-core";
 import { createApp } from "./app.ts";
 import { charge, type Prices } from "./credits.ts";
+import { type Bucket, type Database, openDatabase, openFiles } from "./database.ts";
 import { stillThere } from "./people.ts";
 import { connectedProducts } from "./products.ts";
-import { openDatabase, sqliteStore } from "./sqlite.ts";
+import { postgresStore } from "./store.ts";
 import { createVault } from "./vault.ts";
 
 export type ServerOptions = {
@@ -36,7 +38,12 @@ export type ServerOptions = {
   origin: string;
   /** Encrypts stored keys. Losing it means everyone enters their keys again. */
   masterKey: string;
+  /** For the files of harnesses, and for the database when there is no other. */
   dataDir: string;
+  /** Conversations and stored keys, from `openDatabase`. Close it after the server. */
+  database?: Database;
+  /** For the images in conversations. Without one they are in the database. */
+  bucket?: Bucket;
   /** Other websites whose pages may call this server, with a token. */
   origins?: readonly string[];
   /** `host:port` of MCP servers and model endpoints on a private network. */
@@ -56,6 +63,8 @@ export type ServerOptions = {
   models?: readonly Model[];
   limits?: Partial<Limits>;
 };
+
+const SWEEP_MS = 60 * 60_000;
 
 export async function createHarnessServer(options: ServerOptions) {
   if (options.masterKey.length < 32) throw new Error("masterKey needs at least 32 characters.");
@@ -80,7 +89,10 @@ export async function createHarnessServer(options: ServerOptions) {
       throw new Error("Agent Kit needs Agent Access and an HTTPS /mcp URL, or HTTP on loopback.");
   }
   const dataDir = resolve(options.dataDir);
-  const db = openDatabase(join(dataDir, "harness.db"));
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  // A SQLite file with this name, from version 0.4.1, moves by itself.
+  const db = options.database ?? (await openDatabase({ url: join(dataDir, "harness.db") }));
+  const files = openFiles(db, options.bucket);
   const vault = createVault(db, options.masterKey);
   const gateway = await startGateway({ trustedHosts: options.trustedHosts ?? [] });
   const harnesses =
@@ -91,12 +103,12 @@ export async function createHarnessServer(options: ServerOptions) {
   const engine = new Engine({
     ...(options.auditApproval && { auditApproval: options.auditApproval }),
     harnesses,
-    store: sqliteStore(db),
+    store: postgresStore(db, files),
     gateway,
     folders: localFolders(join(dataDir, "conversations")),
     async credential(id, { person }): Promise<Credential | undefined> {
       const accepts = harnesses.find((harness) => harness.id === id)?.accepts ?? [];
-      for (const keys of [vault.keys(person), sharedKeys]) {
+      for (const keys of [await vault.keys(person), sharedKeys]) {
         for (const type of accepts) {
           const key = keys.find((candidate) => candidate.type === type);
           if (key) return key;
@@ -112,10 +124,12 @@ export async function createHarnessServer(options: ServerOptions) {
         return connectedProducts(people, conversation, options.kit);
       }
       const { person } = conversation;
-      const own = vault.connections(person).map((one) => ({
+      const own = (await vault.connections(person)).map((one) => ({
         ...one,
-        connected: () =>
-          vault.connections(person).some(({ name, url }) => name === one.name && url === one.url),
+        connected: async () =>
+          (await vault.connections(person)).some(
+            ({ name, url }) => name === one.name && url === one.url,
+          ),
       }));
       const products = await connectedProducts(people, conversation);
       // Whoever gave a connection the name of a product means the connection.
@@ -135,6 +149,10 @@ export async function createHarnessServer(options: ServerOptions) {
     ...(options.limits && { limits: options.limits }),
   });
   await engine.recover();
+  // Images whose conversation is gone, or that were never saved.
+  const sweep = setInterval(() => {
+    files.sweep().catch((error: unknown) => console.error("Old files were not removed.", error));
+  }, SWEEP_MS).unref();
 
   const app = createApp({
     engine,
@@ -166,10 +184,11 @@ export async function createHarnessServer(options: ServerOptions) {
       });
     },
     async close() {
+      clearInterval(sweep);
       await engine.close();
       await gateway.close();
       await people.recorded();
-      db.close();
+      if (!options.database) await db.close();
     },
   };
 }

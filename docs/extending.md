@@ -8,7 +8,7 @@ Where to start for each kind of change. In every case, change the type first and
 | ----------- | -------------------------------------------------------------------------------- | --------------------------- |
 | `core`      | Types, the engine, the policy, what a harness is told when it takes over, `View` | Web APIs and zod            |
 | `harnesses` | One adapter for each program, the gateway, the sandbox                           | Node, `core`                |
-| `server`    | HTTP, sign-in, stored keys, SQLite                                               | Node, `core`, `harnesses`   |
+| `server`    | HTTP, sign-in, stored keys, Postgres                                             | Node, `core`, `harnesses`   |
 | `client`    | HTTP client and React hooks                                                      | Web APIs, types from `core` |
 
 In `core`:
@@ -38,7 +38,7 @@ Add it to `Item` or `LogEventBody`. `view.ts` and `handoff.ts` have to say what 
 
 ## A setting of a conversation
 
-Add it to `ConversationSettings`. Old conversations do not have it, so add a step in `sqlite.ts` that gives it to them. If a running session cannot take the change, it belongs in the fingerprint in `engine.ts`.
+Add it to `ConversationSettings`. Old conversations do not have it, so add a step at the end of `MIGRATIONS` in `database.ts` that gives it to them. It is JSON in the column `data`. If a running session cannot take the change, it belongs in the fingerprint in `engine.ts`.
 
 ## A database, or a sandbox
 

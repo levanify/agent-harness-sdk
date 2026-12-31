@@ -1,9 +1,8 @@
 import { hostApp, signHostPerson } from "@agent-access/client";
 import { createHarnessClient } from "@levanify/harness-client";
 import { describe, expect, it, vi } from "vitest";
-import { logOf } from "../../core/test/fake.ts";
-import { projectOf } from "../src/index.ts";
-import { cookies, follow, key, model, ORIGIN, people, restart, server } from "./support.ts";
+import { postgresStore, projectOf } from "../src/index.ts";
+import { cookies, db, follow, key, model, ORIGIN, people, restart, server } from "./support.ts";
 
 describe("people, organizations and agents", () => {
   const acme = () => {
@@ -97,7 +96,7 @@ describe("people, organizations and agents", () => {
         await expect(client.interrupt(id)).rejects.toThrow();
         await vi.advanceTimersByTimeAsync(10_000);
         await server.engine.idle(id);
-        const log = await logOf(server.engine, id);
+        const log = await postgresStore(db).readLog(id, 0);
         expect(log.at(-1)).toMatchObject({ type: "turn.ended", result: { status: "failed" } });
       } finally {
         vi.useRealTimers();
