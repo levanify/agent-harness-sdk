@@ -1,3 +1,18 @@
+# v0.5.0 · Keeps its data in Postgres
+
+- Conversations, images and stored keys are in Postgres. Without a setting it is built into the server, so there is still nothing to install. `DATABASE_URL` uses a server of yours, `DATABASE_POOL` limits its connections.
+- Your data moves by itself. On the first start the server copies `harness.db` in `HARNESS_DATA_DIR` into the folder `harness.db.postgres` beside it, and uses that from then on. The old file stays as it was. To fill a database on a server instead, set `SQLITE_FILE` to the old file for the first start.
+- Images can be in a bucket such as Cloudflare R2, with `S3_BUCKET` and the settings beside it in `.env.example`.
+- There is a `Dockerfile` for the server, and `GET /healthz`. Build the image yourself, because Claude Code's licence does not allow anybody to publish it.
+- Two approvals with **Allow in this conversation** at the same moment are both remembered, and changing the settings right after one forgets it as it should.
+- A stream that loses nothing: an event that the database saved without saying so still reaches everybody who follows.
+- The built-in database is for one process at a time, so no other program can read it while the server runs. With `DATABASE_URL` others can.
+- Still one copy of the server. Stop the old one before you start the new one, also with a Postgres server.
+- For your own code: `createHarnessServer` takes an opened `database` and a `bucket`. `openDatabase` is async and takes `{ url }`. `sqliteStore` is now `postgresStore`, and the methods of `createVault` are async. A `Store` of your own has to end a turn only once: run `storeContract` on it. The API over HTTP is the same as in v0.4.1.
+- The packages need one more file, `agent-kit-database`. The README shows where to name it.
+
+To upgrade, stop the server, copy its data folder, install the new version and start it again. To go back to v0.4.1, start that version on the same folder: it uses the old file, without what was written since.
+
 # v0.4.1 · Works inside your own app again
 
 - Harness works inside an app that has its own copy of Hono, as `app.route("/", harness.app)`. In v0.4.0 every request of somebody signed in ended with an error there.

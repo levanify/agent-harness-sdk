@@ -79,20 +79,21 @@ Messages can have images: `images: [await imageFrom(file)]`. The next model sees
 
 The stream picks up where it was after a lost connection or a reload. The [example chat](examples/chat/src) is a complete client in about 700 lines.
 
-To run it inside your own Node server, use `createHarnessServer` from `@levanify/harness-server`, or `Engine` from `@levanify/harness-core` with your own storage. The packages are not on npm yet. Each [release](https://github.com/levanify/agent-harness-sdk/releases) has them as files. They need each other, so tell pnpm where all of them are:
+To run it inside your own Node server, use `createHarnessServer` from `@levanify/harness-server`, or `Engine` from `@levanify/harness-core` with your own storage. It keeps its data in `dataDir`, or in the `database` that you give it: `await openDatabase({ url: "postgres://..." })` from the same package. That one is yours to close. The packages are not on npm yet. Each [release](https://github.com/levanify/agent-harness-sdk/releases) has them as files. They need each other, so tell pnpm where all of them are:
 
 ```json
 {
   "dependencies": {
     "@agent-access/client": "file:files/agent-access-client-0.3.0.tgz",
-    "@levanify/harness-server": "file:files/levanify-harness-server-0.4.1.tgz",
-    "@levanify/harness-client": "file:files/levanify-harness-client-0.4.1.tgz"
+    "@levanify/harness-server": "file:files/levanify-harness-server-0.5.0.tgz",
+    "@levanify/harness-client": "file:files/levanify-harness-client-0.5.0.tgz"
   },
   "pnpm": {
     "overrides": {
       "@agent-access/client": "file:files/agent-access-client-0.3.0.tgz",
-      "@levanify/harness-core": "file:files/levanify-harness-core-0.4.1.tgz",
-      "@levanify/harness-adapters": "file:files/levanify-harness-adapters-0.4.1.tgz"
+      "@agent-kit/database": "file:files/agent-kit-database-0.1.0.tgz",
+      "@levanify/harness-core": "file:files/levanify-harness-core-0.5.0.tgz",
+      "@levanify/harness-adapters": "file:files/levanify-harness-adapters-0.5.0.tgz"
     }
   }
 }
@@ -199,12 +200,45 @@ pnpm build-sandbox
 
 Another sandbox (E2B, Modal, AgentCore and so on) fits if it can run the image and keep stdin and stdout open. That is [one function](packages/harnesses/src/sandbox/sandboxed.ts).
 
+## Run it for others
+
+The server keeps conversations, images and stored keys in Postgres. For one person or a small team nothing has to be set up: Postgres is then built into the server, in `HARNESS_DATA_DIR`. To use a server of your own, name an empty database:
+
+```sh
+DATABASE_URL=postgres://user:password@host/harness
+```
+
+| Setting                                                                               |                                                                                 |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                        | A Postgres server. The login has to own its database, and needs no other rights |
+| `DATABASE_POOL`                                                                       | Most connections to it. 5 if not set                                            |
+| `SQLITE_FILE`                                                                         | Fills a new, empty database from the `harness.db` of v0.4.0 or older            |
+| `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Where images go. Without a bucket they are in the database                      |
+
+The [Dockerfile](Dockerfile) makes an image of the server with the three harness programs. Build it yourself and do not publish it, because Claude Code's licence does not allow that:
+
+```sh
+docker build --tag agent-harness .
+docker run --publish 4700:4700 --volume harness:/data --env-file .env agent-harness
+```
+
+Set `ORIGIN` and who comes in: inside a container there is no owner key made for you. `GET /healthz` answers when it is ready.
+
+- **Run one copy.** Turns that are under way are in its memory, and a copy that starts ends the turns that another one left open. So stop the old one before you start the new one, also with a Postgres server. Give it 30 seconds to stop.
+- `/data` has the built-in database, unless `DATABASE_URL` is set, and the folders in which harnesses work. When those folders are lost, conversations go on: the harness is told the conversation again. Files that a harness made in its workspace are gone.
+- Without a bucket, saving an image in the built-in database takes much memory for a moment. For many people use a Postgres server.
+- The image cannot start containers, so `HARNESS_SANDBOX=docker` does not work in it. Conversations there have the tools of products and connections, and no shell.
+
+The built-in database is for one process at a time. A second server on the same folder refuses to start.
+
+**A backup** of the built-in database is a copy of `HARNESS_DATA_DIR` while the server is stopped. For a server, use `pg_dump`. Keep `HARNESS_MASTER_KEY` too: without it nobody can read the stored keys.
+
 ## How it works
 
 ```
  browser ──HTTP, SSE──▶ server ──▶ engine ──▶ Claude Agent SDK ─┐
                           │          │   ├───▶ Codex app-server ─┼──▶ gateway ──▶ model providers
-                       SQLite    log of the ─▶ Antigravity ─────┘    adds the    MCP servers
+                      Postgres   log of the ─▶ Antigravity ─────┘    adds the    MCP servers
                                 conversation                          real keys
 ```
 
@@ -225,7 +259,7 @@ Another sandbox (E2B, Modal, AgentCore and so on) fits if it can run the image a
 | Agent Access                                                         | A real one, in a browser: signing in, allowing Whiteboard for an organization, and the real Claude program with a scripted model drawing on a board, credits held and settled, and a person removed, who was out within a minute                                                                                                                   |
 | Amazon Bedrock                                                       | The requests look right against a stand-in. No call to AWS was made. Claude models only                                                                                                                                                                                                                                                            |
 | The server, its API and the client                                   | Every endpoint as every kind of caller, every method of the client, the program with its settings, and the example chat in a real browser. [catalogue.json](catalogue.json) names the tests of each                                                                                                                                                |
-| Load, several servers                                                | No. One server with SQLite                                                                                                                                                                                                                                                                                                                         |
+| Load, several servers                                                | No. One copy of the server                                                                                                                                                                                                                                                                                                                         |
 | Windows                                                              | No. macOS on Apple silicon, and Linux in Docker                                                                                                                                                                                                                                                                                                    |
 
 So before you ship, try one real turn with tools on each key you plan to offer. `HARNESS_TEST_LIVE=claude-haiku-5-5,gemini-4-hydrogen pnpm vitest run live` does a small one on this machine's login. On a Mac, add `HARNESS_TEST_KEYCHAIN=1`: the programs may then ask for your keychain.

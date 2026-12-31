@@ -4,6 +4,10 @@
       "packages/server/test/endpoints.test.ts: %s does what it is for",
       "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
     ],
+    "GET /healthz": [
+      "packages/server/test/endpoints.test.ts: %s does what it is for",
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+    ],
     "GET /v1/me": [
       "packages/server/test/endpoints.test.ts: %s does what it is for",
       "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
@@ -125,7 +129,8 @@
     ],
     "harness-core: Engine.answer": [
       "packages/core/test/approvals.test.ts: lets only one answer through",
-      "packages/core/test/approvals.test.ts: with approval $approval and $tools tools, a call of kind $kind that is answered with $answer"
+      "packages/core/test/approvals.test.ts: with approval $approval and $tools tools, a call of kind $kind that is answered with $answer",
+      "packages/core/test/late-store.test.ts: remembers all that was allowed at the same moment, whichever is saved first"
     ],
     "harness-core: Engine.interrupt": [
       "packages/core/test/trouble.test.ts: is not lost between the start of the process and the prompt",
@@ -138,7 +143,9 @@
       "packages/core/test/trouble.test.ts: has ended before its session and folder are used again"
     ],
     "harness-core: Engine.events": [
-      "packages/core/test/engine.test.ts: shows the same to someone who joins in the middle as to someone who was there"
+      "packages/core/test/engine.test.ts: shows the same to someone who joins in the middle as to someone who was there",
+      "packages/core/test/late-store.test.ts: misses and doubles nothing when %s was saved and the answer got lost",
+      "packages/core/test/late-store.test.ts: ends the stream of a conversation that was deleted just before"
     ],
     "harness-core: Engine.close": [
       "packages/core/test/rules.test.ts: starts no turn for a message that was still on its way when the server closed"
@@ -152,7 +159,7 @@
     ],
     "harness-core: memoryStore": [
       "packages/core/test/store-contract.ts: keeps a conversation, and changes only what it is told to",
-      "packages/server/test/sqlite.test.ts: does the same as the store in memory, whatever is asked of it"
+      "packages/server/test/store.test.ts: does the same as the store in memory, whatever is asked of it"
     ],
     "harness-core: effortFor": [
       "packages/core/test/random.test.ts: never asks a model for more effort than was asked for, or than it has"
@@ -209,25 +216,30 @@
     ],
     "harness-server: createApp": [
       "packages/server/test/endpoints.test.ts: has an example of every endpoint",
-      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else"
+      "packages/server/test/endpoints.test.ts: %s is there for whom it is for, and for nobody else",
+      "packages/server/test/endpoints.test.ts: shows and changes nothing of an organization for another one of the same person"
     ],
     "harness-server: createHarnessServer": [
       "packages/server/test/server.test.ts: runs a turn and streams it",
-      "packages/server/test/server.test.ts: refuses to start with a key that is too short, or with a sandbox and a login"
+      "packages/server/test/server.test.ts: refuses to start with a key that is too short, or with a sandbox and a login",
+      "packages/server/test/server.test.ts: keeps everything over a restart, and closes a turn that was cut off"
     ],
     "harness-server: createVault": [
-      "packages/server/test/sqlite.test.ts: gives no secret to another owner, name or master key, even when rows are swapped"
+      "packages/server/test/store.test.ts: gives no secret to another owner, name or master key, even when rows are swapped"
     ],
     "harness-server: openDatabase": [
-      "packages/server/test/sqlite.test.ts: reads what released versions wrote, and ends with the same tables as a new database",
-      "packages/server/test/sqlite.test.ts: does not touch a database that a newer version has written"
+      "packages/server/test/store.test.ts: moves what versions up to 0.4.0 wrote, once, and leaves the file as it was",
+      "packages/server/test/store.test.ts: refuses a file of version %i, and leaves it alone",
+      "packages/server/test/store.test.ts: has not changed a step that was released"
     ],
     "harness-server: projectOf": [
       "packages/server/test/people.test.ts: signs in people of the app it is part of, also from the app's own pages"
     ],
-    "harness-server: sqliteStore": [
+    "harness-server: postgresStore": [
       "packages/core/test/store-contract.ts: numbers each conversation's events from 1, also when many come at once",
-      "packages/server/test/sqlite.test.ts: does the same as the store in memory, whatever is asked of it"
+      "packages/core/test/store-contract.ts: shows no event before all those with a lower number",
+      "packages/server/test/store.test.ts: numbers events without a gap or a double when two servers write to one conversation",
+      "packages/server/test/store.test.ts: does the same as the store in memory, whatever is asked of it"
     ],
     "harness-client: createHarnessClient": [
       "packages/client/test/client.test.ts: replaces a token that ran out, also right after the server was away"
@@ -308,12 +320,16 @@
       "packages/server/test/client.test.ts: client.%s does what it says",
       "packages/client/test/client.test.ts: carries on where a lost connection ended",
       "packages/client/test/client.test.ts: reads events that arrive in pieces, even within a letter"
+    ],
+    "harness-server: bucketFrom": [
+      "packages/server/test/main.test.ts: does not start with %s, and says why"
     ]
   },
   "commands": {
     "pnpm start": [
       "packages/server/test/main.test.ts: starts on this computer with a key that it makes once, and stops when asked",
-      "packages/server/test/main.test.ts: does not start with %s, and says why"
+      "packages/server/test/main.test.ts: does not start with %s, and says why",
+      "packages/server/test/main.test.ts: shows what version 0.4.0 kept in its SQLite file, and keeps it over a restart"
     ],
     "pnpm chat": [
       "examples/chat/test/chat.test.ts: shows a conversation as it happens, and again after a reload"
