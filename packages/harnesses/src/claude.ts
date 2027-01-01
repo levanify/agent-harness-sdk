@@ -31,6 +31,7 @@ import {
   Result,
   Schema,
   Scope,
+  Semaphore,
   Stream,
 } from "effect";
 import { ClaudeReader, toolNamed } from "./claude-reader.ts";
@@ -69,11 +70,27 @@ const start = Effect.fnUntraced(function* (options: SessionOptions) {
     turn = undefined;
   };
 
+  let heard = 0;
+  /**
+   * Anthropic's SDK asks at once, and what Claude said before that may still be on its way to us. All of it is there
+   * when a whole round of the event loop has brought nothing more. One question after the other, in their order.
+   */
+  const caughtUp = Semaphore.makeUnsafe(1).withPermit(
+    Effect.gen(function* () {
+      let before: number;
+      do {
+        before = heard;
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+      } while (heard !== before);
+    }),
+  );
   const mayUse = Effect.fnUntraced(function* (
     name: string,
     input: Record<string, unknown>,
     callId: string,
   ) {
+    yield* caughtUp;
     if (!turn)
       return { behavior: "deny" as const, message: "No turn is running.", interrupt: true };
     const { context, reader } = turn;
@@ -172,6 +189,7 @@ const start = Effect.fnUntraced(function* (options: SessionOptions) {
         if (begins && isStopping) yield* Effect.forkIn(Effect.exit(interrupt), listening);
         const reader = turn?.reader;
         const outcome = reader?.read(message);
+        heard++;
         if (reader?.trouble) yield* Effect.logError("claude:", reader.trouble);
         if (outcome) end(outcome);
       }),
