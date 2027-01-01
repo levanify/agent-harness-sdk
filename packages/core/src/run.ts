@@ -14,7 +14,7 @@ import { type NotFound, PartFailed, TurnStopped } from "./errors.ts";
 import { buildHandoff, promptText } from "./handoff.ts";
 import { type Harness, type HarnessSession, Host, type Settle, Store } from "./parts.ts";
 import type { Binding, Prompt } from "./ports.ts";
-import { broken, stopResult } from "./results.ts";
+import { broken, kindOf, stopResult } from "./results.ts";
 import type { Sessions } from "./sessions.ts";
 import type { Turn } from "./turn.ts";
 
@@ -63,12 +63,18 @@ const hash = (value: unknown) =>
       Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
   );
 
-/** Nobody outside is told more than what was meant for them. */
-const failureOf = (cause: Cause.Cause<unknown>): Effect.Effect<TurnResult> => {
+/** Nobody outside is told more than what was meant for them, and the log not what somebody wrote. */
+const failureOf = (
+  conversation: string,
+  cause: Cause.Cause<unknown>,
+): Effect.Effect<TurnResult> => {
   const reason = Cause.squash(cause);
   return isRefusal(reason)
     ? Effect.succeed({ status: "failed", code: "harness", message: reason.message })
-    : Effect.as(Effect.logError("harness failure", cause), broken);
+    : Effect.as(
+        Effect.logError(`harness failure in conversation ${conversation}: ${kindOf(reason)}`),
+        broken,
+      );
 };
 
 type Options = {
@@ -181,7 +187,7 @@ export const makeRunner = Effect.fnUntraced(function* ({ limits, sessions, image
     const talked = Exit.isSuccess(told) ? told.value : undefined;
     const outcome: TurnOutcome = Exit.isSuccess(told)
       ? (told.value?.outcome ?? { result: { status: "interrupted" }, usage: null })
-      : { result: stopped() ?? (yield* failureOf(told.cause)), usage: null };
+      : { result: stopped() ?? (yield* failureOf(conversation.id, told.cause)), usage: null };
     const result = stopped() ?? outcome.result;
     // A process that failed, or that did not even stop, is not used again.
     if (result.status === "failed" || (Exit.isSuccess(told) && !talked))

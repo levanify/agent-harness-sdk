@@ -469,3 +469,22 @@ describe("a process", () => {
     expect(Math.max(...reads)).toBeLessThan(5);
   });
 });
+
+it("writes what kind of failure it was to the log, and not what somebody wrote", async () => {
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const { harness } = fakeHarness("claude", async (prompt) => {
+      throw new TypeError(`Cannot read: ${prompt}`, { cause: new RangeError(prompt) });
+    });
+    const { engine } = engineWith([harness]);
+    const { id } = await engine.createConversation(me);
+    await engine.send(id, { model: "claude-opus-5-6", text: "my private words" });
+    await engine.idle(id);
+    const log = said.mock.calls.flat().join("\n");
+    expect(log).toContain(id);
+    expect(log).toMatch(/TypeError.*RangeError/);
+    expect(log).not.toContain("private");
+  } finally {
+    said.mockRestore();
+  }
+});
