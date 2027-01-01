@@ -130,3 +130,18 @@ it.each([
   expect(code).toBe(1);
   expect(output).toContain(why);
 });
+
+it.each([
+  ["a database that does not answer", { DATABASE_URL: "postgres://me:hunter2-db@127.0.0.1:1/x" }],
+  ["a master key that is too short", { HARNESS_MASTER_KEY: "hunter2-master" }],
+  ["a bucket without an address", { S3_BUCKET: "images", AWS_SECRET_ACCESS_KEY: "hunter2-aws" }],
+  [
+    "two who say who comes in",
+    { OWNER_KEY: "hunter2-owner".repeat(3), HOST_APP_SECRET: "hunter2" },
+  ],
+])("prints no secret when it cannot start: %s", async (_, settings) => {
+  const { code, output } = await run(settings).ended;
+  expect(code).toBe(1);
+  expect(output.length).toBeGreaterThan(20);
+  expect(output).not.toContain("hunter2");
+});
