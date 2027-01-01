@@ -41,7 +41,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await engine.close();
   // Only what a failed test left.
-  for (const pid of [...(await alive()), ...(await alive("one"))]) process.kill(pid, "SIGKILL");
+  for (const pid of [...(await pids()), ...(await pids("one"))]) kill(pid, "SIGKILL");
   await rm(root, { recursive: true, force: true });
 });
 
@@ -50,14 +50,15 @@ const behaves = (how: Behaviour) => writeFile(join(root, id, "behaviour"), how);
 const pids = async (conversation = id): Promise<number[]> =>
   JSON.parse(await readFile(join(root, conversation, "pids"), "utf8").catch(() => "[]"));
 /** A program that was ended is there for a moment more, until the system has seen it. */
-const alive = async (conversation = id) =>
-  (await pids(conversation)).filter((pid) => {
-    try {
-      return process.kill(pid, 0);
-    } catch {
-      return false;
-    }
-  });
+const alive = async (conversation = id) => (await pids(conversation)).filter((pid) => kill(pid, 0));
+/** False when it is not there any more, which can happen at any moment. */
+function kill(pid: number, signal: NodeJS.Signals | 0) {
+  try {
+    return process.kill(pid, signal);
+  } catch {
+    return false;
+  }
+}
 const send = (text: string) => engine.send(id, { text, model: "gemini-4-hydrogen" });
 async function until(is: (event: HarnessEvent) => boolean) {
   for await (const event of engine.events(id)) if (is(event)) return event;
