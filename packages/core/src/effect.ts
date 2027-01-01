@@ -27,6 +27,7 @@ export {
   promisedGateway,
   promisedHarness,
   promisedStore,
+  run,
   settledBy,
 } from "./promises.ts";
 export type { Limits } from "./run.ts";

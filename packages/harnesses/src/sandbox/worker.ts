@@ -1,5 +1,5 @@
 /** Runs inside the sandbox: one harness session, driven over stdin and stdout. */
-import { Answers, type HarnessSession, TurnStopped } from "@levanify/harness-core/effect";
+import { Answers, type HarnessSession, run, TurnStopped } from "@levanify/harness-core/effect";
 import { Effect, Exit, type Result, Schema, Scope } from "effect";
 import { harnesses } from "../registry.ts";
 import { makePeer } from "../rpc.ts";
@@ -63,4 +63,6 @@ const main = Effect.gen(function* () {
 type Asked = NonNullable<Result.Result.Success<ReturnType<typeof serverAsks>>>;
 type Work = Effect.Effect<unknown, { readonly message: string }>;
 
-Effect.runPromiseExit(Effect.scoped(main)).then(() => process.exit(0));
+const done = () => process.exit(0);
+// Its log goes to stderr: what it says on stdout is for the server.
+run(Effect.scoped(main)).then(done, done);

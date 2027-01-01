@@ -66,10 +66,19 @@ export const makeGateway = Effect.fnUntraced(function* (options: GatewayOptions 
     });
   });
   const serve = (request: http.IncomingMessage, response: http.ServerResponse) =>
-    Effect.match(answer(request, response), {
-      onSuccess: () => {},
-      onFailure: ({ status, message }) => refuse(response, status, message),
-    });
+    answer(request, response).pipe(
+      Effect.match({
+        onSuccess: () => {},
+        onFailure: ({ status, message }) => refuse(response, status, message),
+      }),
+      // A fault that nobody foresaw. Without an answer the harness would wait for ever.
+      Effect.tapDefect((cause) =>
+        Effect.andThen(
+          Effect.logError("The gateway could not pass a request on.", cause),
+          Effect.sync(() => refuse(response, 502, "The gateway could not pass this on.")),
+        ),
+      ),
+    );
 
   const run = yield* FiberSet.makeRuntime<never>();
   const server = http.createServer((request, response) => void run(serve(request, response)));

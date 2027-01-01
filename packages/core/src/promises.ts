@@ -41,7 +41,7 @@ export const errorOf = (error: unknown): unknown => {
 };
 /** Something that a program gave us was called, and threw. */
 const failureOf = (part: errors.PartFailed["part"]) => (cause: unknown) =>
-  cause instanceof HarnessError
+  cause instanceof HarnessError && isCode(cause.code)
     ? new errors.refusals[cause.code]({ message: cause.message })
     : new errors.PartFailed({ part, cause });
 const ask = <A>(part: errors.PartFailed["part"], call: () => PromiseLike<A>) =>
@@ -55,7 +55,9 @@ export const settledBy = <A, E>(exit: Exit.Exit<A, E>): Promise<A> =>
   Exit.isSuccess(exit)
     ? Promise.resolve(exit.value)
     : Promise.reject(errorOf(Cause.squash(exit.cause)));
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromiseExit(effect).then(settledBy);
+/** Without an engine. What it logs goes where an engine's log goes. */
+export const run = <A, E>(effect: Effect.Effect<A, E>, options?: { signal?: AbortSignal }) =>
+  Effect.runPromiseExit(Effect.provide(effect, logs), options).then(settledBy);
 const promised =
   <Input extends unknown[], A, E>(method: (...input: Input) => Effect.Effect<A, E>) =>
   (...input: Input): Promise<A> =>
@@ -146,9 +148,7 @@ export const promisedGateway = <More extends object>(
       );
       return run(granted).then((grant) => ({
         ...grant,
-        revoke: () => {
-          Effect.runFork(close);
-        },
+        revoke: () => void run(close),
       }));
     },
   };
@@ -235,7 +235,7 @@ export const promisedHarness = (harness: parts.Harness): ports.Harness => {
           close: () => run(close),
         })),
       );
-      return Effect.runPromiseExit(started, { ...(signal && { signal }) }).then(settledBy);
+      return run(started, { ...(signal && { signal }) });
     },
   };
   harnessesMade.set(made, harness);

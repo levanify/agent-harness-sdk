@@ -7,7 +7,7 @@ import {
   promisedFolders,
   promisedGateway,
   promisedHarness,
-  settledBy,
+  run,
 } from "@levanify/harness-core/effect";
 import { Effect, Exit, Result, Scope } from "effect";
 import { type AntigravityOptions, makeAntigravity } from "./antigravity.ts";
@@ -19,9 +19,6 @@ import { harnessesHere } from "./registry.ts";
 import { type DockerOptions, makeDockerSandbox } from "./sandbox/docker.ts";
 import type * as sandboxes from "./sandbox/sandbox.ts";
 import { sandboxedHarness } from "./sandbox/sandboxed.ts";
-
-const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
-  Effect.runPromiseExit(effect).then(settledBy);
 
 export type RunningGateway = Gateway & {
   port: number;
