@@ -134,6 +134,7 @@ Known limits:
 - With `HARNESS_LOGIN`, Claude and Codex keep their sessions in your own `~/.claude` and `~/.codex`. Deleting a conversation here does not remove those.
 - With `HARNESS_LOGIN`, Claude Code tells the model the email address of that login, and has no setting against it. With a key it does not. One more reason why a login is for its owner only.
 - The server does not limit how often a user may call it. Put that in front.
+- Nor does it limit how much waits in its memory for somebody who follows a conversation and reads slowly.
 
 ## Not in this version
 

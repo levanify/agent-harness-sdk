@@ -13,6 +13,9 @@
 - The packages need one more file, `agent-kit-product`. The README shows where to name it.
 - An unknown path or method under `/v1` is answered with 404 also without signing in. Before, that was 401.
 - More answers say `cache-control: no-store`, also refusals and what is outside `/v1`. If you kept any of them in a cache, that ends.
+- The log says what kind of error ended a turn and in which conversation, no longer its message, which can hold words of the conversation.
+- A setting that is there and empty counts as not set. Before, most of them stopped the start. An empty `HOST` with an owner key opened the server to the whole network: it is now on this computer only. To open it, set `HOST=0.0.0.0`.
+- A server that closes answers for up to five seconds more. Who waits longer gets 503 with the code `stopped`, which says that it may have been saved. Before, the connection was cut.
 - Some refusals have other words: for `after` of a stream and the page of a list that are no such values, for an image that is not base64, and for a conversation whose name cannot be read. Go by `code` and the status; the words may change again.
 
 Routes, events, settings and stored data are the same as in v0.5.0. To upgrade, stop the server, copy its data folder, install the new version and start it again. Going back to v0.5.0 needs no change to the data.

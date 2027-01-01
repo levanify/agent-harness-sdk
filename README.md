@@ -122,7 +122,7 @@ const talk = Effect.gen(function* () {
 With [Agent Access](https://github.com/levanify/agent-access-sdk), people sign in there, once for all its products. [Set up Agent Access](#set-up-agent-access) has the steps.
 
 - A conversation belongs to one person, and works for one of their organizations or only for them. Nobody else can open it. When they leave the organization, it closes.
-- Agents and scripts can read and write conversations for whoever connected them. They cannot touch keys or connections, or delete a conversation.
+- Agents and scripts can read and write conversations for whoever connected them. They cannot touch keys or connections, or delete a conversation. One that may write can also answer approvals, with **Allow in this conversation** too, and can set a conversation to `approval: "auto"`, after which nobody is asked.
 - `HARNESS_PRICES` charges the organization's credits for the use of your shared keys. A user's own key costs none.
 
 ## Set up Agent Access
@@ -204,7 +204,7 @@ The [workbench](examples/workbench) is one app on all of them, with what the mod
 
 ![The workbench: Gemini made slides whose numbers are linked to a spreadsheet that Claude made](docs/images/workbench.jpg)
 
-Servers on a private network must be named in `HARNESS_TRUSTED_HOSTS`, for example `localhost:4100`. `trusted: true` runs a server's tools without asking. `connections` on a conversation limits it to some of them.
+Servers on a private network must be named in `HARNESS_TRUSTED_HOSTS`, for example `localhost:4100`. `trusted: true` runs a server's tools without asking. When you take that back, or change its headers, it counts from the next turn. `connections` on a conversation limits it to some of them.
 
 ## Shell and files
 
@@ -242,7 +242,7 @@ docker run --publish 4700:4700 --volume harness:/data --env-file .env agent-harn
 
 Set `ORIGIN` and who comes in: inside a container there is no owner key made for you. `GET /healthz` answers when it is ready.
 
-- **Run one copy.** Turns that are under way are in its memory, and a copy that starts ends the turns that another one left open. So stop the old one before you start the new one, also with a Postgres server. Give it 30 seconds to stop.
+- **Run one copy on a database.** Turns that are under way are in its memory, and a copy that starts ends the turns that another one left open, in the log only: the other one goes on with them. So in an update stop the old one before you start the new one, also with a Postgres server, and use no rolling update. Give it 30 seconds to stop.
 - `/data` has the built-in database, unless `DATABASE_URL` is set, and the folders in which harnesses work. When those folders are lost, conversations go on: the harness is told the conversation again. Files that a harness made in its workspace are gone.
 - Without a bucket, saving an image in the built-in database takes much memory for a moment. For many people use a Postgres server.
 - The image cannot start containers, so `HARNESS_SANDBOX=docker` does not work in it. Conversations there have the tools of products and connections, and no shell.
