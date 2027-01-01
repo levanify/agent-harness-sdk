@@ -16,7 +16,7 @@ import { defaultAntigravityBinary } from "./antigravity-binary.ts";
 import { type Hook, Message, type Step, type ToolArgs } from "./antigravity-protocol.ts";
 import { AntigravityReader, callFrom } from "./antigravity-reader.ts";
 import { toolsOf } from "./google.ts";
-import { baseEnv, endGroup, spawnGroup } from "./process.ts";
+import { baseEnv, endGroup, endWith, spawnGroup } from "./process.ts";
 import { client, crashed, noServer } from "./wire.ts";
 
 export type AntigravityOptions = {
@@ -31,12 +31,12 @@ export function antigravityHarness(options: AntigravityOptions = {}): Harness {
   return {
     id: "antigravity",
     accepts: ["gemini", "login"],
-    async start(session) {
-      if (session.access.type === "login") return agyHarness().start(session);
+    async start(session, signal) {
+      if (session.access.type === "login") return agyHarness().start(session, signal);
       if (!existsSync(binary)) {
         throw new Error("Antigravity is not installed. Run `pnpm install-antigravity`.");
       }
-      return AntigravitySession.start(session, binary, options.isolated ?? false);
+      return AntigravitySession.start(session, binary, options.isolated ?? false, signal);
     },
   };
 }
@@ -58,6 +58,7 @@ class AntigravitySession implements HarnessSession {
     options: SessionOptions,
     binary: string,
     isolated: boolean,
+    signal?: AbortSignal,
   ): Promise<HarnessSession> {
     const storage = join(options.home, "sessions");
     const app = join(options.home, "app");
@@ -72,6 +73,7 @@ class AntigravitySession implements HarnessSession {
 
     const child = spawnGroup(binary, [], options.workspace, baseEnv(options.home));
     child.stderr.resume();
+    endWith(signal, child);
     try {
       const greeting = Buffer.concat([
         field(1, storage),

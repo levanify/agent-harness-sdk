@@ -1,6 +1,6 @@
 {
   "name": "@levanify/harness-adapters",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Claude Agent SDK, Codex app-server and Antigravity behind one interface.",
   "type": "module",
   "license": "Apache-2.0",

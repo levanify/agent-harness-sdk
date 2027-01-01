@@ -1,3 +1,7 @@
+# v0.6.0 · Runs on Effect
+
+- **Stop** during the start of an agent's program ends that program too. Before, one that gave no answer went on running with its commands, even after the server had closed.
+
 # v0.5.0 · Keeps its data in Postgres
 
 - Conversations, images and stored keys are in Postgres. Without a setting it is built into the server, so there is still nothing to install. `DATABASE_URL` uses a server of yours, `DATABASE_POOL` limits its connections.

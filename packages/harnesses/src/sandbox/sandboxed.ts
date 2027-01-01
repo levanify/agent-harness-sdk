@@ -38,7 +38,7 @@ export function sandboxed(id: HarnessId, sandbox: Sandbox): Harness {
   return {
     id,
     accepts: harnesses[id].create({ isolated: true }).accepts.filter((type) => type !== "login"),
-    start: (options) => SandboxedSession.start(id, sandbox, options),
+    start: (options, signal) => SandboxedSession.start(id, sandbox, options, signal),
   };
 }
 
@@ -47,7 +47,12 @@ class SandboxedSession implements HarnessSession {
   readonly #peer: RpcPeer;
   readonly #stop: () => Promise<void>;
 
-  static async start(harness: HarnessId, sandbox: Sandbox, options: SessionOptions) {
+  static async start(
+    harness: HarnessId,
+    sandbox: Sandbox,
+    options: SessionOptions,
+    signal?: AbortSignal,
+  ) {
     const { access } = options;
     if (access.type !== "api") throw new Error("A sandbox cannot use this machine's login.");
     const { stdin, stdout, workspace, home, stop } = await sandbox.start(options);
@@ -60,7 +65,10 @@ class SandboxedSession implements HarnessSession {
     peer.onNotification = (method, params) => {
       if (method.startsWith("http.")) tunnel.receive(method, params);
     };
+    // Nobody waits for it any more. The call below then fails.
+    signal?.addEventListener("abort", () => void stop(), { once: true });
     try {
+      signal?.throwIfAborted();
       const inside = { harness, options: { ...options, workspace, home } };
       const started = await peer.call("start", inside, Started);
       if ("lost" in started) throw new SessionLost();

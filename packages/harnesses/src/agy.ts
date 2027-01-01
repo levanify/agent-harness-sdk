@@ -28,7 +28,7 @@ import {
 } from "./agy-protocol.ts";
 import { failureFrom, tooLong, toolsOf } from "./google.ts";
 import { RpcError, RpcPeer } from "./json-rpc.ts";
-import { baseEnv, endGroup, loginEnv, spawnGroup } from "./process.ts";
+import { baseEnv, endGroup, endWith, loginEnv, spawnGroup } from "./process.ts";
 import { client, crashed, noServer } from "./wire.ts";
 
 /** What agy adds to a tool's own arguments, for its own screen. */
@@ -43,7 +43,7 @@ export function agyHarness(command = "agy"): Harness {
   return {
     id: "antigravity",
     accepts: ["gemini", "login"],
-    start: (options) => AgySession.start(options, command),
+    start: (options, signal) => AgySession.start(options, command, signal),
   };
 }
 
@@ -56,7 +56,11 @@ class AgySession implements HarnessSession {
   /** Servers it could not reach. It does not try again until it is started again. */
   readonly #missing: readonly string[];
 
-  static async start(options: SessionOptions, command: string): Promise<HarnessSession> {
+  static async start(
+    options: SessionOptions,
+    command: string,
+    signal?: AbortSignal,
+  ): Promise<HarnessSession> {
     const { access, workspace, instructions } = options;
     const servers = options.mcpServers.map(({ name, url }) => ({ name, url }));
     // Its own folder, so that the user's skills, servers and history stay out. The login is in the
@@ -98,6 +102,7 @@ class AgySession implements HarnessSession {
           },
     );
     child.stderr.resume();
+    endWith(signal, child);
     const absent = new Promise<never>((_, reject) => {
       child.once("error", () =>
         reject(new Error("Antigravity's `agy` is not installed. Install it and sign in once.")),

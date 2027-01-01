@@ -40,6 +40,12 @@ export async function endGroup(child: ChildProcess, graceMs = 2_000): Promise<vo
   await exited;
 }
 
+/** Nobody waits for its start any more, so it must not go on without an owner. */
+export function endWith(signal: AbortSignal | undefined, child: ChildProcess): void {
+  if (signal?.aborted) void endGroup(child);
+  else signal?.addEventListener("abort", () => void endGroup(child), { once: true });
+}
+
 function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) return;
   try {

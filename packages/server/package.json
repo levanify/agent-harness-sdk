@@ -1,6 +1,6 @@
 {
   "name": "@levanify/harness-server",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Self-hosted HTTP server: sessions, streaming, keys, approvals.",
   "type": "module",
   "license": "Apache-2.0",

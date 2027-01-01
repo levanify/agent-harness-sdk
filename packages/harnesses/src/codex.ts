@@ -15,7 +15,7 @@ import {
 import { notification, request, Started } from "./codex-protocol.ts";
 import { CodexReader, isTool } from "./codex-reader.ts";
 import { RpcError, RpcPeer } from "./json-rpc.ts";
-import { baseEnv, endGroup, loginEnv, spawnGroup } from "./process.ts";
+import { baseEnv, endGroup, endWith, loginEnv, spawnGroup } from "./process.ts";
 import { client, crashed, noServer } from "./wire.ts";
 
 export type CodexOptions = {
@@ -27,7 +27,7 @@ export function codexHarness(options: CodexOptions = {}): Harness {
   return {
     id: "codex",
     accepts: ["openai", "login"],
-    start: (session) => CodexSession.start(session, options.isolated ?? false),
+    start: (session, signal) => CodexSession.start(session, options.isolated ?? false, signal),
   };
 }
 
@@ -60,7 +60,11 @@ class CodexSession implements HarnessSession {
   #stopping = false;
   readonly #servers: Servers;
 
-  static async start(options: SessionOptions, isolated: boolean): Promise<CodexSession> {
+  static async start(
+    options: SessionOptions,
+    isolated: boolean,
+    signal?: AbortSignal,
+  ): Promise<CodexSession> {
     const login = options.access.type === "login";
     const env = login ? loginEnv() : baseEnv(options.home);
     env.CODEX_HOME = login ? join(homedir(), ".codex") : options.home;
@@ -71,6 +75,7 @@ class CodexSession implements HarnessSession {
     }
     const child = spawnGroup(codexBinary(), args, options.workspace, env);
     child.stderr.resume();
+    endWith(signal, child);
     const failed = new Promise<never>((_, reject) => child.once("error", reject));
     const rpc = new RpcPeer(child.stdout, child.stdin);
     const servers = connecting(options.mcpServers.map(({ name }) => name));
