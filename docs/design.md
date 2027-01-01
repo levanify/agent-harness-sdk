@@ -38,6 +38,10 @@ Harnesses are set to ask before every command, change of a file and tool of a se
 
 **What a missing server means.** A server that cannot be reached costs its tools, not the turn, and the user gets a notice. The programs differ here: Codex would start without waiting for its servers, and Antigravity would fail every turn. The adapters make up for that.
 
+**What ends a program.** A session has a scope, and the program lives in it. A stop, a failed start, five idle minutes and the end of the server all close that scope, which asks the program and everything it started to end and then makes them. For a server that is killed and can close nothing, a small shell beside each program waits for the server to go and does the same.
+
+**What is never repeated.** A turn. Not after a crash, not after a lost connection, and not as a stored job: its tools may have done their work already.
+
 One suite, [conformance.ts](../packages/harnesses/test/conformance.ts), runs against all three real programs. A new harness is done when it passes.
 
 ### 3. Keys stay outside
@@ -95,7 +99,7 @@ interface Sandbox {
 
 ## Storage
 
-`Store` in [ports.ts](../packages/core/src/ports.ts) is all that the engine asks of a database. [store-contract.ts](../packages/core/test/store-contract.ts) says what it must do, and runs against both the memory store and Postgres.
+`Store` in [parts.ts](../packages/core/src/parts.ts) is all that the engine asks of a database. [ports.ts](../packages/core/src/ports.ts) has it for programs with promises. [store-contract.ts](../packages/core/test/store-contract.ts) says what it must do, and runs against both the memory store and Postgres.
 
 [store.ts](../packages/server/src/store.ts) keeps it in Postgres, through `@agent-kit/database`: on a server, or built into this process. Both run the same SQL and the same tests.
 

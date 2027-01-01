@@ -92,11 +92,29 @@ To run it inside your own Node server, use `createHarnessServer` from `@levanify
     "overrides": {
       "@agent-access/client": "file:files/agent-access-client-0.5.1.tgz",
       "@agent-kit/database": "file:files/agent-kit-database-0.2.0.tgz",
+      "@agent-kit/product": "file:files/agent-kit-product-0.2.1.tgz",
       "@levanify/harness-core": "file:files/levanify-harness-core-0.6.0.tgz",
       "@levanify/harness-adapters": "file:files/levanify-harness-adapters-0.6.0.tgz"
     }
   }
 }
+```
+
+Each package has a second entry for programs on [Effect](https://effect.website) 4, such as `@levanify/harness-client/effect`. There a failure is a value with a type, events are a `Stream`, and closing the scope ends whatever was started in it:
+
+```ts
+import { Harness } from "@levanify/harness-client/effect";
+import { Effect, Stream } from "effect";
+
+const talk = Effect.gen(function* () {
+  const harness = yield* Harness;
+  const { id } = yield* harness.createConversation();
+  yield* harness.send(id, { model: "claude-opus-5-6", text: "Plan three days in Kyoto." });
+  yield* harness.events(id).pipe(
+    Stream.takeUntil((event) => event.type === "turn.ended"),
+    Stream.runForEach((event) => Effect.log(event.type)),
+  );
+}).pipe(Effect.provide(Harness.layer({ baseUrl, token })));
 ```
 
 ## People, organizations and credits
