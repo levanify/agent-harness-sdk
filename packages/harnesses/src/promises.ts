@@ -7,8 +7,9 @@ import {
   promisedFolders,
   promisedGateway,
   promisedHarness,
+  settledBy,
 } from "@levanify/harness-core/effect";
-import { Cause, Effect, Exit, Result, Scope } from "effect";
+import { Effect, Exit, Result, Scope } from "effect";
 import { makeLocalFolders } from "./folders.ts";
 import { type GatewayOptions, makeGateway } from "./gateway.ts";
 import { harnessesHere } from "./registry.ts";
@@ -17,9 +18,7 @@ import type * as sandboxes from "./sandbox/sandbox.ts";
 import { sandboxedHarness } from "./sandbox/sandboxed.ts";
 
 const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
-  Effect.runPromiseExit(effect).then((exit) =>
-    Exit.isSuccess(exit) ? exit.value : Promise.reject(errorOf(Cause.squash(exit.cause))),
-  );
+  Effect.runPromiseExit(effect).then(settledBy);
 
 export type RunningGateway = Gateway & {
   port: number;
@@ -66,7 +65,8 @@ export type SandboxProcess = {
   stop(): Promise<void>;
 };
 const made = new WeakMap<Sandbox, sandboxes.Sandbox>();
-const sandboxFrom = (sandbox: Sandbox): sandboxes.Sandbox =>
+/** A sandbox with promises, for programs on Effect. */
+export const sandboxFrom = (sandbox: Sandbox): sandboxes.Sandbox =>
   made.get(sandbox) ?? {
     start: (folders) =>
       Effect.acquireRelease(

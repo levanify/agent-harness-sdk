@@ -1,6 +1,6 @@
 /** Conversations, and the one turn that each of them can have. */
 import { newId } from "@agent-kit/product/effect";
-import { Deferred, Effect, Exit, FiberMap, Scope, type Stream } from "effect";
+import { type Context, Deferred, Effect, Exit, FiberMap, Scope, type Stream } from "effect";
 import type {
   Answer,
   Conversation,
@@ -63,7 +63,8 @@ export const makeEngine = Effect.fnUntraced(function* (setup: EngineSetup) {
   const store = yield* Store;
   const folders = yield* Folders;
   const host = yield* Host;
-  const own = yield* Effect.scope;
+  // Apart from the scope it was given: what begins in one that is closing is cut off at once, and ends begin there.
+  const own = yield* Effect.acquireRelease(Scope.make(), Scope.close);
   const context = yield* Effect.context<Store | Host>();
   const limits: Limits = { ...defaults, ...setup.limits };
   const tools = setup.tools ?? ["mcp"];
@@ -71,8 +72,8 @@ export const makeEngine = Effect.fnUntraced(function* (setup: EngineSetup) {
   const models = (setup.models ?? defaultModels).filter(({ harness }) => harnesses.has(harness));
   /** One thing at a time in each conversation. */
   const work = new Map<string, Work>();
-  const sessions = yield* makeSessions({ limits, busy: work });
-  const turns = yield* FiberMap.make<string, void>();
+  const sessions = yield* Scope.provide(makeSessions({ limits, busy: work }), own);
+  const turns = yield* Scope.provide(FiberMap.make<string, void>(), own);
   const feed = makeFeed();
   let isClosing = false;
 
@@ -122,7 +123,7 @@ export const makeEngine = Effect.fnUntraced(function* (setup: EngineSetup) {
     if (!found) return yield* new NotFound({ message: "There is no such image." });
     return found;
   });
-  const runner = yield* makeRunner({ limits, sessions, image });
+  const runner = yield* Scope.provide(makeRunner({ limits, sessions, image }), own);
   /** Also stops a turn that is still being prepared. Does nothing when there is none. */
   const interrupt = (conversationId: string) =>
     Effect.sync(() => {
@@ -342,3 +343,13 @@ export const makeEngine = Effect.fnUntraced(function* (setup: EngineSetup) {
   };
 });
 export type EngineService = Effect.Success<ReturnType<typeof makeEngine>>;
+
+/** An engine that runs already, and that whoever made it closes, with what its work needs to run. */
+export class RunningEngine {
+  readonly service: EngineService;
+  readonly context: Context.Context<never>;
+  constructor(service: EngineService, context: Context.Context<never>) {
+    this.service = service;
+    this.context = context;
+  }
+}

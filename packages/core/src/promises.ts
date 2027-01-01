@@ -3,7 +3,7 @@ import { explain, isRefusal, problemText, reading } from "@agent-kit/product/eff
 import { Cause, Context, Effect, Exit, Layer, Logger, Result, Schema, Scope, Stream } from "effect";
 import type * as contracts from "./contracts.ts";
 import * as shapes from "./contracts.ts";
-import { type EngineService, makeEngine } from "./engine.ts";
+import { type EngineService, makeEngine, RunningEngine } from "./engine.ts";
 import * as errors from "./errors.ts";
 import { generatorOf } from "./generator.ts";
 import { makeMemoryStore } from "./memory.ts";
@@ -50,7 +50,8 @@ const ask = <A>(part: errors.PartFailed["part"], call: () => PromiseLike<A>) =>
 const keep = <A>(part: "store" | "files", call: () => PromiseLike<A>) =>
   Effect.tryPromise({ try: call, catch: (cause) => new errors.PartFailed({ part, cause }) });
 
-const settledBy = <A, E>(exit: Exit.Exit<A, E>): Promise<A> =>
+/** What a program hears of an effect that has ended. */
+export const settledBy = <A, E>(exit: Exit.Exit<A, E>): Promise<A> =>
   Exit.isSuccess(exit)
     ? Promise.resolve(exit.value)
     : Promise.reject(errorOf(Cause.squash(exit.cause)));
@@ -291,7 +292,15 @@ const hostFrom = (options: EngineOptions): parts.Host["Service"] => ({
 });
 
 /** As before: what nobody could be told goes to the error output. */
-const logs = Logger.layer([Logger.withConsoleError(Logger.formatSimple)]);
+export const logs = Logger.layer([Logger.withConsoleError(Logger.formatSimple)]);
+
+const running = new WeakMap<Engine, RunningEngine>();
+/** The engine behind one with promises. */
+export function engineFrom(engine: Engine): RunningEngine {
+  const found = running.get(engine);
+  if (!found) throw new Error("This engine is from another copy of @levanify/harness-core.");
+  return found;
+}
 
 export class Engine {
   readonly models: readonly contracts.Model[];
@@ -300,22 +309,29 @@ export class Engine {
   readonly #scope = Scope.makeUnsafe();
   readonly #context: Context.Context<never>;
 
-  constructor(options: EngineOptions) {
+  constructor(options: EngineOptions | RunningEngine) {
+    const { service, context } =
+      options instanceof RunningEngine ? options : this.#started(options);
+    this.#engine = service;
+    this.#context = context;
+    this.models = service.models;
+    this.tools = service.tools;
+    running.set(this, new RunningEngine(service, context));
+  }
+
+  #started(options: EngineOptions): RunningEngine {
     const given = Context.make(parts.Store, storeFrom(options.store)).pipe(
       Context.add(parts.Folders, foldersFrom(options.folders)),
       Context.add(parts.Gateway, gatewayFrom(options.gateway)),
       Context.add(parts.Host, hostFrom(options)),
     );
-    this.#context = Effect.runSync(Layer.buildWithScope(logs, this.#scope));
+    const context = Effect.runSync(Layer.buildWithScope(logs, this.#scope));
     const harnesses = options.harnesses.map(harnessFrom);
-    this.#engine = Effect.runSyncWith(this.#context)(
-      makeEngine({ ...options, harnesses }).pipe(
-        Effect.provideContext(given),
-        Scope.provide(this.#scope),
-      ),
+    const made = makeEngine({ ...options, harnesses }).pipe(
+      Effect.provideContext(given),
+      Scope.provide(this.#scope),
     );
-    this.models = this.#engine.models;
-    this.tools = this.#engine.tools;
+    return new RunningEngine(Effect.runSyncWith(context)(made), context);
   }
 
   #run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
@@ -413,7 +429,7 @@ function theirs<T>(value: T): contracts.Plain<T>;
 function theirs(value: unknown) {
   return value;
 }
-function checker<T>(schema: Schema.Codec<T, unknown>): Checker<contracts.Plain<T>> {
+export function checker<T>(schema: Schema.Codec<T, unknown>): Checker<contracts.Plain<T>> {
   const read = Schema.decodeUnknownResult(schema, reading);
   const safeParse: Checker<contracts.Plain<T>>["safeParse"] = (value) =>
     Result.match(read(value), {
