@@ -55,8 +55,7 @@ export function createHarnessClient(options: ClientOptions) {
   const call = async (method: string, path: string, body?: unknown, signal = options.signal) => {
     signal?.throwIfAborted();
     const given = options.token;
-    const token = typeof given === "function" ? await given() : given;
-    signal?.throwIfAborted();
+    const token = typeof given === "function" ? await unlessAborted(signal, given()) : given;
     const response = await send(`${base}/v1${path}`, {
       ...(signal && { signal }),
       method,
@@ -144,6 +143,7 @@ export function createHarnessClient(options: ClientOptions) {
             failures = 0;
             refused = false;
             if ("seq" in event) seen = event.seq;
+            if (signal?.aborted) return;
             yield event;
             if (signal?.aborted) return;
           }
@@ -164,6 +164,23 @@ export function createHarnessClient(options: ClientOptions) {
 }
 
 export type HarnessClient = ReturnType<typeof createHarnessClient>;
+
+/** Fails as soon as the signal is aborted, also when the work never ends. */
+async function unlessAborted<T>(signal: AbortSignal | undefined, work: Promise<T>): Promise<T> {
+  if (!signal) return work;
+  let stop = () => {};
+  const aborted = new Promise<never>((_, refuse) => {
+    stop = () => refuse(signal.reason);
+    signal.addEventListener("abort", stop);
+  });
+  try {
+    const done = await Promise.race([aborted, work]);
+    signal.throwIfAborted();
+    return done;
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
 
 /** Over at once when nobody waits for it any more. */
 const pause = (ms: number, signal: AbortSignal | undefined) =>
