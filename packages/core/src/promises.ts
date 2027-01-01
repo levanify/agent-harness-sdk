@@ -429,8 +429,10 @@ function theirs<T>(value: T): contracts.Plain<T>;
 function theirs(value: unknown) {
   return value;
 }
-export function checker<T>(schema: Schema.Codec<T, unknown>): Checker<contracts.Plain<T>> {
-  const read = Schema.decodeUnknownResult(schema, reading);
+/** What a shape does not name is left out, or refused. */
+type Excess = "ignore" | "error";
+export function checker<T>(schema: Schema.Codec<T, unknown>, onExcessProperty: Excess = "ignore") {
+  const read = Schema.decodeUnknownResult(schema, { ...reading, onExcessProperty });
   const safeParse: Checker<contracts.Plain<T>>["safeParse"] = (value) =>
     Result.match(read(value), {
       onSuccess: (data) => ({ success: true, data: theirs(data) }),
@@ -443,7 +445,7 @@ export function checker<T>(schema: Schema.Codec<T, unknown>): Checker<contracts.
     if (!result.success) throw result.error;
     return result.data;
   };
-  return { parse, safeParse };
+  return { parse, safeParse } satisfies Checker<contracts.Plain<T>>;
 }
 const choice = <const L extends readonly string[]>(schema: Schema.Literals<L>) => ({
   ...checker<L[number]>(schema),

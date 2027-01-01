@@ -50,7 +50,7 @@ export { projectOf } from "./people.ts";
 export type { DatabaseSettings };
 
 /** What this server asks for the use of its shared keys. */
-export const Prices = checker(prices.Prices);
+export const Prices = checker(prices.Prices, "error");
 export type Prices = ReturnType<typeof Prices.parse>;
 
 /** Where this server keeps everything but the files of harnesses. */

@@ -3,9 +3,9 @@ import { explain, problemText, reading } from "@agent-kit/product/effect";
 import { Result, Schema } from "effect";
 import { Unexpected } from "./errors.ts";
 
-/** Reads one shape. The error names the field, and not what was in it. */
+/** Reads one shape, and leaves out what else is there. The error names the field, and not what was in it. */
 export const reader = <T, E>(shape: Schema.Codec<T, E>) => {
-  const read = Schema.decodeUnknownResult(shape, reading);
+  const read = Schema.decodeUnknownResult(shape, { ...reading, onExcessProperty: "ignore" });
   return (value: unknown): Result.Result<T, Unexpected> =>
     Result.mapError(
       read(value),
