@@ -1,8 +1,9 @@
 export { type AntigravityOptions, antigravityHarness } from "./antigravity.ts";
 export { claudeHarness } from "./claude.ts";
-export { type CodexOptions, codexHarness } from "./codex.ts";
+export type { CodexOptions } from "./codex.ts";
 export type { GatewayOptions } from "./gateway.ts";
 export {
+  codexHarness,
   dockerSandbox,
   localFolders,
   localHarnesses,

@@ -43,3 +43,15 @@ const parsed = (text: string): Result.Result<unknown, Unexpected> =>
   });
 /** The same, or undefined when it is none. */
 export const jsonIn = (line: string): unknown => Result.getOrUndefined(parsed(line));
+
+const parts = reader(
+  Schema.Array(Schema.Struct({ type: Schema.String, text: Schema.optional(Schema.String) })),
+);
+/** What a tool returned, as text. Images and the like are only named. */
+export const textOf = (content: unknown): string =>
+  typeof content === "string"
+    ? content
+    : Result.match(parts(content), {
+        onSuccess: (all) => all.map(({ type, text }) => text ?? `[${type}]`).join("\n"),
+        onFailure: () => "",
+      });

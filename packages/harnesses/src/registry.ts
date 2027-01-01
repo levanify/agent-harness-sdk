@@ -3,7 +3,7 @@ import { type Harness, type HarnessId, harnessFrom } from "@levanify/harness-cor
 import { Effect } from "effect";
 import { antigravityHarness } from "./antigravity.ts";
 import { claudeHarness } from "./claude.ts";
-import { codexHarness } from "./codex.ts";
+import { makeCodex } from "./codex.ts";
 import { antigravityBinary } from "./settings.ts";
 
 /** `isolated`: a sandbox is already around the process, and its own cannot start inside. */
@@ -12,7 +12,7 @@ type Entry = { create(options: { isolated: boolean }): Harness; installed(): boo
 /** Every harness. The server and the sandbox read this, so a new one is added here and nowhere else. */
 export const harnesses: Record<HarnessId, Entry> = {
   claude: { create: () => harnessFrom(claudeHarness()), installed: () => true },
-  codex: { create: (options) => harnessFrom(codexHarness(options)), installed: () => true },
+  codex: { create: (options) => makeCodex(options), installed: () => true },
   // Google's licence does not let us bring the program along.
   antigravity: {
     create: (options) => harnessFrom(antigravityHarness(options)),
