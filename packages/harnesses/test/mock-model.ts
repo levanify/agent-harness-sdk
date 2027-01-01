@@ -1,5 +1,6 @@
 import http from "node:http";
 import { inflateSync } from "node:zlib";
+import { bodyOf } from "./body.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: three providers' request bodies.
 type Json = any;
@@ -30,9 +31,8 @@ export async function startMockModel(key: string) {
   const broken = new Set<string>();
   const seen: { url: string; key: string; body: Json }[] = [];
   const server = http.createServer(async (request, response) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(chunk);
-    const text = Buffer.concat(chunks).toString();
+    const text = await bodyOf(request);
+    if (text === undefined) return;
     const body: Json = text.startsWith("{") ? JSON.parse(text) : {};
     const url = request.url ?? "";
     const {

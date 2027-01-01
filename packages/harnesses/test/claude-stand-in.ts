@@ -35,6 +35,8 @@ async function play(steps: string[]) {
     else if (step === "long")
       for (let part = 0; part < 700; part++) assistant({ type: "text", text: `${id}-${part}` });
     else if (step === "wait") await new Promise(() => {});
+    // Does not wait for the answer.
+    else if (step === "leave") void use(id);
     else {
       const asked = [use(id)];
       if (step === "two") {

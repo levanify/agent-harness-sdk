@@ -90,8 +90,10 @@ const start = Effect.fnUntraced(function* (options: SessionOptions) {
     input: Record<string, unknown>,
     callId: string,
   ) {
+    const own = turn;
     yield* caughtUp;
-    if (!turn)
+    // Its turn may have ended meanwhile, and the next one may have begun.
+    if (!turn || turn !== own)
       return { behavior: "deny" as const, message: "No turn is running.", interrupt: true };
     const { context, reader } = turn;
     if (name === ASK) {
