@@ -161,6 +161,17 @@ describe("the server", () => {
     await expect(ann.putConnection("x", connection)).rejects.toMatchObject(invalid);
   });
 
+  it("opens a stream at once, also when nothing has happened yet", async () => {
+    const { id } = await server.as("ann").createConversation();
+    const { port, close } = await server.listen(0);
+    const { status } = await fetch(`http://127.0.0.1:${port}/v1/conversations/${id}/events`, {
+      headers: { cookie: cookieOf("ann"), origin: ORIGIN },
+      signal: AbortSignal.timeout(3_000),
+    });
+    expect(status).toBe(200);
+    await close();
+  });
+
   it("ends the stream of a deleted conversation with an error", async () => {
     const ann = server.as("ann");
     const { id } = await ann.createConversation();
