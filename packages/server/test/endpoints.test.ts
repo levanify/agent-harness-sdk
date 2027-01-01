@@ -203,7 +203,12 @@ const examples: Record<string, Example> = {
     shows: async (answer) => {
       expect(answer.headers.get("content-type")).toContain("text/event-stream");
       const reader = answer.body?.getReader();
-      const first = new TextDecoder().decode((await reader?.read())?.value);
+      let first = "";
+      // What begins a stream can come by itself, without an event.
+      for (let part = await reader?.read(); part?.value; part = await reader?.read()) {
+        first += new TextDecoder().decode(part.value);
+        if (first.includes("data: ")) break;
+      }
       expect(first).toContain('"type":"turn.started"');
       expect(first).toContain("id: 1\n");
       await reader?.cancel();
