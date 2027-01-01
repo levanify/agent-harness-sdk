@@ -1,89 +1,98 @@
-import { z } from "zod";
-import { maybe } from "./wire.ts";
-
 /**
  * What we read of Google's `localharness`, version 0.1.24, from its `localharness.proto`. As JSON,
  * protobuf leaves out whatever has its default value, so nearly everything may be missing.
  */
 
-const text = z.string().default("");
+import { Effect, Schema } from "effect";
+import { maybe, reader } from "./shapes.ts";
+
+const text = Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")));
 /** 64 bits, which protobuf writes as a string. */
-const count = z.coerce.number().default(0);
+const count = Schema.Union([Schema.Finite, Schema.FiniteFromString]).pipe(
+  Schema.withDecodingDefaultKey(Effect.succeed(0)),
+);
 
 /** Which tool, with what. The same in a hook and in a question about policy. */
-const ToolArgs = z.object({
-  callId: z.string(),
-  toolName: z.string(),
+const ToolArgs = Schema.Struct({
+  callId: Schema.String,
+  toolName: Schema.String,
   /** Empty for its own tools. */
   serverName: text,
   argumentsJson: text,
 });
-export type ToolArgs = z.infer<typeof ToolArgs>;
+export type ToolArgs = typeof ToolArgs.Type;
 
-const Hook = z.object({
-  requestId: z.string(),
-  type: z.string(),
+const Hook = Schema.Struct({
+  requestId: Schema.String,
+  type: Schema.String,
   preToolArgs: maybe(ToolArgs),
-  postToolArgs: maybe(z.object({ callId: z.string(), result: text, error: text })),
-  onToolErrorArgs: maybe(z.object({ callId: text, errorMessage: text })),
+  postToolArgs: maybe(Schema.Struct({ callId: Schema.String, result: text, error: text })),
+  onToolErrorArgs: maybe(Schema.Struct({ callId: text, errorMessage: text })),
 });
-export type Hook = z.infer<typeof Hook>;
+export type Hook = typeof Hook.Type;
 
-const Step = z.object({
+const Step = Schema.Struct({
   trajectoryId: text,
   parentTrajectoryId: text,
-  stepIndex: z.number().default(0),
+  stepIndex: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
   source: text,
   target: text,
   state: text,
   textDelta: text,
   thinkingDelta: text,
   questionsRequest: maybe(
-    z.object({
-      questions: z.array(
-        z.object({
-          multipleChoice: z.object({
+    Schema.Struct({
+      questions: Schema.Array(
+        Schema.Struct({
+          multipleChoice: Schema.Struct({
             question: text,
-            choices: z.array(z.string()).default([]),
-            isMultiSelect: z.boolean().default(false),
+            choices: Schema.Array(Schema.String).pipe(
+              Schema.withDecodingDefaultKey(Effect.succeed([])),
+            ),
+            isMultiSelect: Schema.Boolean.pipe(
+              Schema.withDecodingDefaultKey(Effect.succeed(false)),
+            ),
           }),
         }),
       ),
     }),
   ),
 });
-export type Step = z.infer<typeof Step>;
+export type Step = typeof Step.Type;
 
-const State = z.object({
+const State = Schema.Struct({
   state: text,
   parentTrajectoryId: text,
   error: text,
   errorCode: text,
-  stopReason: maybe(z.union([z.string(), z.number()])),
+  stopReason: maybe(Schema.Union([Schema.String, Schema.Finite])),
 });
-export type State = z.infer<typeof State>;
+export type State = typeof State.Type;
 
-const Total = z.object({
+const Total = Schema.Struct({
   promptTokenCount: count,
   cachedContentTokenCount: count,
   candidatesTokenCount: count,
   thoughtsTokenCount: count,
 });
-export type Total = z.infer<typeof Total>;
+export type Total = typeof Total.Type;
 
 /** Each message has one of these. */
-export const Message = z.object({
-  initializeConversationResponse: z.unknown().optional(),
+const Message = Schema.Struct({
+  initializeConversationResponse: Schema.optional(Schema.Unknown),
   callHookRequest: maybe(Hook),
-  policyDecisionRequest: maybe(z.object({ requestId: z.string(), toolArgs: ToolArgs })),
+  policyDecisionRequest: maybe(Schema.Struct({ requestId: Schema.String, toolArgs: ToolArgs })),
   stepUpdate: maybe(Step),
-  usageUpdate: maybe(z.object({ total: maybe(Total) })),
+  usageUpdate: maybe(Schema.Struct({ total: maybe(Total) })),
   trajectoryStateUpdate: maybe(State),
 });
-export type Message = z.infer<typeof Message>;
+export type Message = typeof Message.Type;
+export const message = reader(Message);
 
 /** What its `run_command` gives back, as JSON in text. */
-export const CommandResult = z.object({
-  exit_code: z.number().default(0),
-  combined_output: text,
-});
+export const commandResult = reader(
+  Schema.Struct({
+    exit_code: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+    combined_output: text,
+  }),
+);

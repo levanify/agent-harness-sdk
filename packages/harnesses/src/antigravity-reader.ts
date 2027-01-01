@@ -1,3 +1,4 @@
+/** What Antigravity says of a turn, as the items of a conversation. */
 import type {
   Item,
   ToolCall,
@@ -6,9 +7,10 @@ import type {
   TurnOutcome,
   TurnResult,
   Usage,
-} from "@levanify/harness-core";
+} from "@levanify/harness-core/effect";
+import { Result } from "effect";
 import {
-  CommandResult,
+  commandResult,
   type Hook,
   type Message,
   type State,
@@ -17,6 +19,7 @@ import {
   type Total,
 } from "./antigravity-protocol.ts";
 import { failureFrom, tooLong } from "./google.ts";
+import { parsed } from "./shapes.ts";
 
 /** Translates one turn. */
 export class AntigravityReader {
@@ -110,7 +113,7 @@ export class AntigravityReader {
     if (after) {
       const { callId, result, error } = after;
       const isCommand = this.#tools.get(callId)?.kind === "command";
-      const command = isCommand ? CommandResult.safeParse(json(result)).data : undefined;
+      const command = isCommand ? Result.getOrUndefined(commandResult(json(result))) : undefined;
       const status = error || command?.exit_code ? "failed" : "completed";
       this.#finish(callId, status, error || command?.combined_output || result);
     }
@@ -154,13 +157,7 @@ export function callFrom({
 }
 
 /** Text that is mostly JSON, or else the text. */
-function json(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
+const json = (text: string): unknown => Result.getOrElse(parsed(text), () => text);
 
 function resultOf({ error, errorCode, stopReason }: State): TurnResult {
   if (stopReason) return tooLong("Antigravity");

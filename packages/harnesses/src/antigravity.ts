@@ -1,24 +1,32 @@
+/** Antigravity, through Google's `localharness`. */
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { newId } from "@agent-kit/product/effect";
 import {
   type Harness,
   type HarnessSession,
-  type Prompt,
   SessionLost,
   type SessionOptions,
   type TurnContext,
   type TurnOutcome,
   type Usage,
-} from "@levanify/harness-core";
-import { promisedHarness } from "@levanify/harness-core/effect";
-import { Effect } from "effect";
+} from "@levanify/harness-core/effect";
+import { type Cause, Deferred, Effect, Exit, Queue, Stream } from "effect";
 import { makeAgy } from "./agy.ts";
-import { type Hook, Message, type Step, type ToolArgs } from "./antigravity-protocol.ts";
+import {
+  type Hook,
+  type Message,
+  message,
+  type Step,
+  type ToolArgs,
+} from "./antigravity-protocol.ts";
 import { AntigravityReader, callFrom } from "./antigravity-reader.ts";
+import { ProgramEnded } from "./errors.ts";
 import { toolsOf } from "./google.ts";
-import { baseEnv, endGroup, endWith, spawnGroup } from "./process.ts";
-import { antigravityBinary } from "./settings.ts";
+import { broken, notStarted, type Program, startProgram } from "./programs.ts";
+import { antigravityBinary, baseEnv } from "./settings.ts";
+import { jsonIn } from "./shapes.ts";
 import { client, crashed, noServer } from "./words.ts";
 
 export type AntigravityOptions = {
@@ -28,197 +36,93 @@ export type AntigravityOptions = {
   isolated?: boolean;
 };
 
-export function antigravityHarness(options: AntigravityOptions = {}): Harness {
-  const binary = options.binary ?? Effect.runSync(antigravityBinary);
-  return {
-    id: "antigravity",
-    accepts: ["gemini", "login"],
-    async start(session, signal) {
-      if (session.access.type === "login") return promisedHarness(makeAgy()).start(session, signal);
-      if (!existsSync(binary)) {
-        throw new Error("Antigravity is not installed. Run `pnpm install-antigravity`.");
-      }
-      return AntigravitySession.start(session, binary, options.isolated ?? false, signal);
-    },
-  };
-}
+const gone = (message: string) => new ProgramEnded({ message });
 
-class AntigravitySession implements HarnessSession {
-  readonly id: string;
-  readonly #socket: WebSocket;
-  readonly #child: ReturnType<typeof spawnGroup>;
-  #turn:
-    | { context: TurnContext; reader: AntigravityReader; end(outcome: TurnOutcome): void }
+export const makeAntigravity = (options: AntigravityOptions = {}): Harness => ({
+  id: "antigravity",
+  accepts: ["gemini", "login"],
+  start: Effect.fnUntraced(function* (session) {
+    const { access } = session;
+    if (access.type === "login") return yield* makeAgy().start(session);
+    const binary = options.binary ?? (yield* Effect.mapError(antigravityBinary, broken));
+    if (!existsSync(binary))
+      return yield* broken("Antigravity is not installed. Run `pnpm install-antigravity`.");
+    const setup = { binary, baseUrl: access.baseUrl, isolated: options.isolated ?? false };
+    return yield* Effect.mapError(start(session, setup), notStarted);
+  }),
+});
+
+type Setup = { binary: string; baseUrl: string; isolated: boolean };
+const start = Effect.fnUntraced(function* (options: SessionOptions, setup: Setup) {
+  const { home, mcpServers, resume, workspace } = options;
+  const [storage, appDataDir] = [join(home, "sessions"), join(home, "app")];
+  for (const folder of [storage, appDataDir])
+    yield* Effect.tryPromise({ try: () => mkdir(folder, { recursive: true }), catch: broken });
+  if (resume && !existsSync(join(storage, `${resume}.db`))) return yield* new SessionLost();
+  const id = resume ?? (yield* newId);
+  // One server that does not answer makes it give up on every turn, and it does not say which. It does not try again
+  // until it is started again.
+  const tools = yield* Effect.forEach(mcpServers, ({ url }) => toolsOf(url), {
+    concurrency: "unbounded",
+  });
+  const reachable = mcpServers.filter((_, index) => tools[index]);
+  const missing = mcpServers.filter((_, index) => !tools[index]).map(({ name }) => name);
+
+  const env = yield* baseEnv(home);
+  const program = yield* startProgram({ command: setup.binary, args: [], cwd: workspace, env });
+  program.stderr.resume();
+  const { port, key } = yield* Effect.raceFirst(handshake(program, storage), program.absent);
+  const socket = yield* connected(port, key);
+  const send = (one: object) => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(one));
+  };
+
+  let turn:
+    | { context: TurnContext; reader: AntigravityReader; ended: Deferred.Deferred<TurnOutcome> }
     | undefined;
   /** Usage is reported for the whole session. */
-  #spent: Usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
-  #stopping = false;
-  /** Servers it could not reach. It does not try again until it is started again. */
-  readonly #missing: readonly string[];
+  let spent: Usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+  let isStopping = false;
+  const end = (outcome: TurnOutcome) => {
+    if (!turn) return;
+    spent = turn.reader.spent;
+    Deferred.doneUnsafe(turn.ended, Exit.succeed(outcome));
+    turn = undefined;
+  };
 
-  static async start(
-    options: SessionOptions,
-    binary: string,
-    isolated: boolean,
-    signal?: AbortSignal,
-  ): Promise<HarnessSession> {
-    const storage = join(options.home, "sessions");
-    const app = join(options.home, "app");
-    await Promise.all([mkdir(storage, { recursive: true }), mkdir(app, { recursive: true })]);
-    if (options.resume && !existsSync(join(storage, `${options.resume}.db`)))
-      throw new SessionLost();
-    const id = options.resume ?? crypto.randomUUID();
-    // One server that does not answer makes it give up on every turn, and it does not say which.
-    const tools = await Promise.all(
-      options.mcpServers.map(({ url }) => Effect.runPromise(toolsOf(url))),
-    );
-    const reachable = options.mcpServers.filter((_, index) => tools[index]);
-    const missing = options.mcpServers.filter((_, index) => !tools[index]).map(({ name }) => name);
-
-    const child = spawnGroup(binary, [], options.workspace, baseEnv(options.home));
-    child.stderr.resume();
-    endWith(signal, child);
-    try {
-      const greeting = Buffer.concat([
-        field(1, storage),
-        field(4, Buffer.concat([field(1, client.name), field(2, client.version)])),
-      ]);
-      const size = Buffer.alloc(4);
-      size.writeUInt32LE(greeting.length);
-      child.stdin.write(Buffer.concat([size, greeting]));
-      const { port, key } = await handshake(child);
-      // Node's WebSocket takes headers; the DOM's type does not know.
-      const init = { headers: { "x-goog-api-key": key } } as unknown as string[];
-      const socket = new WebSocket(`ws://127.0.0.1:${port}/`, init);
-      await new Promise<void>((resolve, reject) => {
-        socket.onopen = () => resolve();
-        socket.onerror = () => reject(new Error("Antigravity did not accept the connection."));
-      });
-      const ready = new Promise<void>((resolve, reject) => {
-        socket.onmessage = ({ data }) => {
-          if (messageIn(data).initializeConversationResponse) resolve();
-        };
-        socket.onclose = () => reject(new Error("Antigravity did not accept its configuration."));
-      });
-      const config = configFor({ ...options, mcpServers: reachable }, id, app, isolated);
-      socket.send(JSON.stringify({ config }));
-      await ready;
-      return new AntigravitySession(id, socket, child, missing);
-    } catch (error) {
-      await endGroup(child);
-      throw error;
-    }
-  }
-
-  private constructor(
-    id: string,
-    socket: WebSocket,
-    child: ReturnType<typeof spawnGroup>,
-    missing: string[],
-  ) {
-    this.#missing = missing;
-    this.id = id;
-    this.#socket = socket;
-    this.#child = child;
-    socket.onmessage = ({ data }) => {
-      try {
-        this.#hear(messageIn(data));
-      } catch (error) {
-        console.error("Antigravity sent something unexpected.", error);
-        socket.close();
-      }
-    };
-    socket.onclose = () => this.#end(crashed("Antigravity"));
-  }
-
-  run({ text, images }: Prompt, context: TurnContext): Promise<TurnOutcome> {
-    if (this.#socket.readyState !== WebSocket.OPEN) return Promise.resolve(crashed("Antigravity"));
-    return new Promise((resolve) => {
-      this.#stopping = false;
-      const reader = new AntigravityReader(context, this.#spent);
-      this.#turn = { context, reader, end: resolve };
-      for (const name of this.#missing) context.notice(noServer(name));
-      const media = images.map(({ mediaType, data }) => ({ media: { mimeType: mediaType, data } }));
-      this.#send({ userInput: { parts: [...media, ...(text ? [{ text }] : [])] } });
-    });
-  }
-
-  async interrupt(): Promise<void> {
-    this.#stopping = true;
-    this.#send({ haltRequest: true });
-  }
-
-  close(): Promise<void> {
-    return endGroup(this.#child);
-  }
-
-  #send(message: object): void {
-    if (this.#socket.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(message));
-  }
-
-  #hear(message: Message): void {
-    const { callHookRequest: hook, policyDecisionRequest: policy, stepUpdate: step } = message;
-    if (hook) this.#answerHook(hook);
-    if (policy) void this.#decide(policy.requestId, policy.toolArgs);
-    if (step?.state === "STATE_WAITING_FOR_USER" && step.questionsRequest)
-      void this.#question(step, step.questionsRequest.questions);
-    // It says "Questions cancelled." in the model's name.
-    if (this.#stopping && step) return;
-    const outcome = this.#turn?.reader.read(message);
-    if (!outcome) return;
-    // A halted turn looks like one that finished.
-    this.#end(this.#stopping ? { ...outcome, result: { status: "interrupted" } } : outcome);
-  }
-
-  #end(outcome: TurnOutcome): void {
-    const turn = this.#turn;
-    this.#turn = undefined;
-    if (turn) this.#spent = turn.reader.spent;
-    turn?.end(outcome);
-  }
-
-  /** The harness waits for each of these. */
-  #answerHook({ requestId, type }: Hook): void {
-    const result =
-      type === "LIFECYCLE_HOOK_PRE_TOOL"
-        ? { preToolResult: { decision: "ALLOW" } }
-        : type === "LIFECYCLE_HOOK_ON_TOOL_ERROR"
-          ? { onToolErrorResult: {} }
-          : { emptyResult: {} };
-    this.#send({ callHookResponse: { requestId, ...result } });
-  }
-
-  async #decide(requestId: string, args: ToolArgs): Promise<void> {
-    const turn = this.#turn;
+  const decide = Effect.fnUntraced(function* (requestId: string, args: ToolArgs) {
+    const now = turn;
     const allowed =
       // Asking the user a question needs no permission to ask it.
       args.toolName === "ask_question" ||
-      (await turn?.context.approve(callFrom(args)).catch(() => false)) === true;
-    if (!allowed) turn?.reader.declined(args.callId);
-    this.#send({
+      (now !== undefined &&
+        (yield* Effect.catchTag(now.context.approve(callFrom(args)), "TurnStopped", () =>
+          Effect.succeed(false),
+        )));
+    if (!allowed) now?.reader.declined(args.callId);
+    send({
       policyDecisionResponse: {
         requestId,
         outcome: allowed ? "POLICY_EVALUATION_OUTCOME_ALLOW" : "POLICY_EVALUATION_OUTCOME_DENY",
         ...(!allowed && { denyReason: "The user declined this." }),
       },
     });
-  }
-
-  async #question(
-    { trajectoryId, stepIndex }: Step,
-    asked: NonNullable<Step["questionsRequest"]>["questions"],
-  ): Promise<void> {
+  });
+  const ask = Effect.fnUntraced(function* ({ trajectoryId, stepIndex }: Step, asked: Questions) {
     const questions = asked.map(({ multipleChoice }, index) => ({
       id: String(index),
       text: multipleChoice.question,
       multiple: multipleChoice.isMultiSelect,
       options: multipleChoice.choices.map((label) => ({ label })),
     }));
-    const given = await this.#turn?.context.question(questions).catch(() => undefined);
-    if (!given) {
-      this.#send({ questionResponse: { trajectoryId, stepIndex, cancelled: true } });
-      return;
-    }
+    const given =
+      turn &&
+      (yield* Effect.catchTag(
+        turn.context.question(questions),
+        "TurnStopped",
+        () => Effect.undefined,
+      ));
+    if (!given) return send({ questionResponse: { trajectoryId, stepIndex, cancelled: true } });
     const answers = questions.map(({ id, options }) => {
       const texts = given[id] ?? [];
       if (texts.length === 0) return { unanswered: true };
@@ -233,20 +137,94 @@ class AntigravitySession implements HarnessSession {
         },
       };
     });
-    this.#turn?.reader.answered(JSON.stringify(given));
-    this.#send({ questionResponse: { trajectoryId, stepIndex, response: { answers } } });
-  }
-}
+    turn?.reader.answered(JSON.stringify(given));
+    send({ questionResponse: { trajectoryId, stepIndex, response: { answers } } });
+  });
 
-const messageIn = (data: unknown) => Message.parse(JSON.parse(String(data)));
+  const ready = Deferred.makeUnsafe<void, ProgramEnded>();
+  const aside = <A, E>(work: Effect.Effect<A, E>) =>
+    Effect.forkIn(work, program.listening, { startImmediately: true });
+  const hear = Effect.fnUntraced(function* (said: Message) {
+    const { callHookRequest: hook, policyDecisionRequest: policy, stepUpdate: step } = said;
+    if (said.initializeConversationResponse) Deferred.doneUnsafe(ready, Exit.void);
+    // The program waits for each of these.
+    if (hook) send({ callHookResponse: { requestId: hook.requestId, ...answerTo(hook) } });
+    if (policy) yield* aside(decide(policy.requestId, policy.toolArgs));
+    if (step?.state === "STATE_WAITING_FOR_USER" && step.questionsRequest)
+      yield* aside(ask(step, step.questionsRequest.questions));
+    // It says "Questions cancelled." in the model's name.
+    if (isStopping && step) return;
+    const outcome = turn?.reader.read(said);
+    // A halted turn looks like one that finished.
+    if (outcome) end(isStopping ? { ...outcome, result: { status: "interrupted" } } : outcome);
+  });
+  const heard = yield* Queue.unbounded<string, Cause.Done>();
+  socket.onmessage = ({ data }) => void Queue.offerUnsafe(heard, String(data));
+  socket.onclose = () => void Queue.endUnsafe(heard);
+  yield* Stream.fromQueue(heard).pipe(
+    Stream.runForEach((text) => Effect.flatMap(Effect.fromResult(message(jsonIn(text))), hear)),
+    Effect.tapCause((cause) => Effect.logError("Antigravity sent something unexpected.", cause)),
+    Effect.exit,
+    Effect.andThen(
+      Effect.sync(() => {
+        socket.close();
+        const refused = gone("Antigravity did not accept its configuration.");
+        Deferred.doneUnsafe(ready, Exit.fail(refused));
+        end(crashed("Antigravity"));
+      }),
+    ),
+    Effect.forkIn(program.listening),
+  );
+  const config = configFor({ ...options, mcpServers: reachable }, setup.baseUrl, {
+    ...{ id, appDataDir, isolated: setup.isolated },
+  });
+  send({ config });
+  yield* Deferred.await(ready);
+
+  return {
+    id,
+    run: ({ text, images }, context) =>
+      Effect.suspend(() => {
+        if (socket.readyState !== WebSocket.OPEN) return Effect.succeed(crashed("Antigravity"));
+        isStopping = false;
+        const ended = Deferred.makeUnsafe<TurnOutcome>();
+        turn = { context, reader: new AntigravityReader(context, spent), ended };
+        for (const name of missing) context.notice(noServer(name));
+        const media = images.map(({ mediaType, data }) => ({
+          media: { mimeType: mediaType, data },
+        }));
+        send({ userInput: { parts: [...media, ...(text ? [{ text }] : [])] } });
+        return Deferred.await(ended);
+      }),
+    interrupt: Effect.sync(() => {
+      isStopping = true;
+      send({ haltRequest: true });
+    }),
+  } satisfies HarnessSession;
+});
+type Questions = NonNullable<Step["questionsRequest"]>["questions"];
+
+const answerTo = ({ type }: Hook) =>
+  type === "LIFECYCLE_HOOK_PRE_TOOL"
+    ? { preToolResult: { decision: "ALLOW" } }
+    : type === "LIFECYCLE_HOOK_ON_TOOL_ERROR"
+      ? { onToolErrorResult: {} }
+      : { emptyResult: {} };
+
+const connected = (port: number, key: string) =>
+  Effect.callback<WebSocket, ProgramEnded>((resume) => {
+    // Node's WebSocket takes headers; the DOM's type does not know.
+    const init = { headers: { "x-goog-api-key": key } } as unknown as string[];
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/`, init);
+    socket.onopen = () => resume(Effect.succeed(socket));
+    socket.onerror = () => resume(gone("Antigravity did not accept the connection."));
+  });
 
 function configFor(
   options: SessionOptions,
-  id: string,
-  appDataDir: string,
-  isolated: boolean,
+  baseUrl: string,
+  { id, appDataDir, isolated }: { id: string; appDataDir: string; isolated: boolean },
 ): object {
-  if (options.access.type !== "api") throw new Error("Antigravity needs a Gemini API key.");
   const on = { enabled: true };
   return {
     cascadeId: id,
@@ -265,7 +243,7 @@ function configFor(
         types: ["MODEL_TYPE_TEXT"],
         geminiApiEndpoint: {
           apiKey: "gateway",
-          baseUrl: options.access.baseUrl,
+          baseUrl,
           ...(options.effort && { options: { thinkingLevel: options.effort } }),
         },
       },
@@ -304,20 +282,29 @@ function configFor(
 }
 
 /** The process starts with one exchange of length-prefixed protobuf, before the WebSocket. */
-async function handshake(
-  child: ReturnType<typeof spawnGroup>,
-): Promise<{ port: number; key: string }> {
-  const reply = await new Promise<Buffer>((resolve, reject) => {
-    let received = Buffer.alloc(0);
-    child.stdout.on("data", (chunk: Buffer) => {
+const handshake = ({ child, stdin, stdout }: Program, storage: string) =>
+  Effect.callback<{ port: number; key: string }, ProgramEnded>((resume) => {
+    let received: Buffer | undefined = Buffer.alloc(0);
+    stdout.on("data", (chunk: Buffer) => {
+      // Later there may be more, which nobody needs.
+      if (!received) return;
       received = Buffer.concat([received, chunk]);
       if (received.length < 4) return;
       const end = 4 + received.readUInt32LE(0);
-      if (received.length >= end) resolve(received.subarray(4, end));
+      if (received.length < end) return;
+      resume(Effect.succeed(addressIn(received.subarray(4, end))));
+      received = undefined;
     });
-    child.once("error", reject);
-    child.once("exit", () => reject(new Error("Antigravity did not start.")));
+    child.once("exit", () => resume(gone("Antigravity did not start.")));
+    const greeting = Buffer.concat([
+      field(1, storage),
+      field(4, Buffer.concat([field(1, client.name), field(2, client.version)])),
+    ]);
+    const size = Buffer.alloc(4);
+    size.writeUInt32LE(greeting.length);
+    stdin.write(Buffer.concat([size, greeting]));
   });
+function addressIn(reply: Buffer): { port: number; key: string } {
   let port = 0;
   let key = "";
   let at = 0;

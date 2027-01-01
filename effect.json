@@ -570,13 +570,9 @@
               "**/*.config.*",
               "**/generated/**/*",
               "**/vendor/**/*",
-              "packages/harnesses/src/antigravity-protocol.ts",
-              "packages/harnesses/src/antigravity-reader.ts",
-              "packages/harnesses/src/antigravity.ts",
               "packages/harnesses/src/claude.ts",
               "packages/harnesses/src/process.ts",
               "packages/harnesses/src/registry.ts",
-              "packages/harnesses/src/wire.ts",
               "packages/harnesses/src/sandbox/sandboxed.ts"
             ],
             "options": {

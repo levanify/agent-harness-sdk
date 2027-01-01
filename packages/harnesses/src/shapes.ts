@@ -36,7 +36,7 @@ export const maybe = <S extends Schema.Constraint>(shape: S) =>
   Schema.optional(Schema.NullOr(shape));
 
 /** What is in a text of JSON. */
-const parsed = (text: string): Result.Result<unknown, Unexpected> =>
+export const parsed = (text: string): Result.Result<unknown, Unexpected> =>
   Result.try({
     try: (): unknown => JSON.parse(text),
     catch: () => new Unexpected({ message: "This is not JSON." }),

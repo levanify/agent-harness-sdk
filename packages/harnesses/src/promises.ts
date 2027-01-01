@@ -10,6 +10,7 @@ import {
   settledBy,
 } from "@levanify/harness-core/effect";
 import { Effect, Exit, Result, Scope } from "effect";
+import { type AntigravityOptions, makeAntigravity } from "./antigravity.ts";
 import { type CodexOptions, makeCodex } from "./codex.ts";
 import { makeLocalFolders } from "./folders.ts";
 import { type GatewayOptions, makeGateway } from "./gateway.ts";
@@ -45,6 +46,8 @@ export function startGateway(options: GatewayOptions = {}): Promise<RunningGatew
 /** `<root>/<conversation>/workspace`, and a private home beside it for each harness. */
 export const localFolders = (root: string): Folders => promisedFolders(makeLocalFolders(root));
 
+export const antigravityHarness = (options?: AntigravityOptions): Harness =>
+  promisedHarness(makeAntigravity(options));
 export const codexHarness = (options?: CodexOptions): Harness =>
   promisedHarness(makeCodex(options));
 
