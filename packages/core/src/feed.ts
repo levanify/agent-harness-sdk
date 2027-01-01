@@ -1,5 +1,5 @@
 /** Passes events on to whoever follows a conversation. */
-import { type Cause, Effect, Queue, Stream } from "effect";
+import { Array as Arr, type Cause, Effect, Queue, Stream } from "effect";
 import type { HarnessEvent, Item, LogEvent } from "./contracts.ts";
 import { isLogEvent } from "./events.ts";
 
@@ -7,10 +7,6 @@ type Listener = Queue.Queue<HarnessEvent, Cause.Done>;
 
 /** A harness may use the id of an item again in a later turn. */
 const itemOf = ({ turnId, item }: { turnId: string; item: Item }) => `${turnId} ${item.id}`;
-
-const next = (seen: number, events: HarnessEvent[]): readonly [number, HarnessEvent[]] => [
-  ...([seen, events] as const),
-];
 
 export function makeFeed() {
   const listeners = new Map<string, Set<Listener>>();
@@ -77,18 +73,39 @@ export function makeFeed() {
             );
             return [...log, ...open];
           });
-          return Stream.concat(Stream.fromIterable(first), Stream.fromQueue(queue)).pipe(
-            Stream.mapAccumEffect(
-              () => after,
-              Effect.fnUntraced(function* (seen: number, event: HarnessEvent) {
-                if (!isLogEvent(event)) return next(seen, [event]);
+          const complete = Effect.fnUntraced(function* (
+            from: number,
+            events: Iterable<HarnessEvent>,
+          ) {
+            let seen = from;
+            const all: HarnessEvent[] = [];
+            for (const event of events) {
+              if (isLogEvent(event)) {
                 // It can be read from the log just before it is published.
-                if (event.seq <= seen) return next(seen, []);
+                if (event.seq <= seen) continue;
                 // One was saved and never published: the answer of the database got lost.
-                const missed = event.seq > seen + 1 ? yield* past(seen) : [];
-                const before = missed.filter(({ seq }) => seq < event.seq);
-                return next(event.seq, [...before, event]);
-              }),
+                if (event.seq > seen + 1)
+                  all.push(...(yield* past(seen)).filter(({ seq }) => seq < event.seq));
+                seen = event.seq;
+              }
+              all.push(event);
+            }
+            return [seen, all] as const;
+          });
+          const [seen, beginning] = yield* complete(after, first);
+          return Stream.concat(
+            Stream.fromArray(beginning),
+            Stream.fromQueue(queue).pipe(
+              Stream.chunks,
+              Stream.mapAccumEffect(
+                () => seen,
+                (last, events) =>
+                  Effect.map(
+                    complete(last, events),
+                    ([next, all]) => [next, Arr.isReadonlyArrayNonEmpty(all) ? [all] : []] as const,
+                  ),
+              ),
+              Stream.flattenArray,
             ),
           );
         }),

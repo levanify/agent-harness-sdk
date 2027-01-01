@@ -2,6 +2,11 @@
 
 - **Stop** during the start of an agent's program ends that program too. Before, one that gave no answer went on running with its commands, even after the server had closed.
 
+**What breaks**
+
+- The exported shapes, such as `Message` and `ApiKey`, are no Zod schemas any more. They keep `parse`, `safeParse` and, for a list of words, `options`.
+- Who wrote a `Harness` of their own gets an `AbortSignal` as the second argument of `start`. It says that nobody waits for that start any more: end what was started.
+
 # v0.5.0 · Keeps its data in Postgres
 
 - Conversations, images and stored keys are in Postgres. Without a setting it is built into the server, so there is still nothing to install. `DATABASE_URL` uses a server of yours, `DATABASE_POOL` limits its connections.
