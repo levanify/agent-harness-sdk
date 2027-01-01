@@ -5,7 +5,6 @@ import {
   type ApiKey,
   type ClientConversation,
   type Conversation,
-  ConversationSettings,
   Effort,
   type Engine,
   HarnessError,
@@ -68,8 +67,8 @@ const name = z
 const SettingsBody = z.strictObject({
   title: text(200).exactOptional(),
   instructions: z.string().max(50_000).exactOptional(),
-  tools: ToolAccess.exactOptional(),
-  approval: ConversationSettings.shape.approval.exactOptional(),
+  tools: z.enum(ToolAccess.options).exactOptional(),
+  approval: z.enum(["ask", "auto"]).exactOptional(),
   connections: z.array(name).max(50).nullable().exactOptional(),
 } satisfies Fields<Settings>);
 const MAX_IMAGES = 5;
@@ -82,7 +81,7 @@ const magic: Record<ImageType, string> = {
 };
 const ImageBody = z
   .strictObject({
-    mediaType: ImageType,
+    mediaType: z.enum(ImageType.options),
     data: z.base64().max(IMAGE_CHARS, "An image may have 3.75 MB. Make it smaller."),
   } satisfies Fields<Image>)
   .refine(({ mediaType, data }) => data.startsWith(magic[mediaType]), "This is not such an image.");
@@ -91,7 +90,7 @@ const MessageBody = z.strictObject({
   images: z.array(ImageBody).max(MAX_IMAGES).exactOptional(),
   context: z.string().max(100_000).exactOptional(),
   model: text(200),
-  effort: Effort.exactOptional(),
+  effort: z.enum(Effort.options).exactOptional(),
 } satisfies Fields<Message>);
 const AnswerBody: z.ZodType<Answer> = z.discriminatedUnion("type", [
   z.strictObject({

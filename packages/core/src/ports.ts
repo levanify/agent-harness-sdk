@@ -1,3 +1,4 @@
+/** What programs with promises give the engine. `parts.ts` has the same for programs on Effect. */
 import type {
   Answers,
   ApiKey,
@@ -76,15 +77,11 @@ export interface Harness {
   readonly id: HarnessId;
   /** The kinds of credential it can run on. */
   readonly accepts: readonly Credential["type"][];
-  /** Rejects with `SessionLost` when `resume` names a session that no longer exists. */
-  start(options: SessionOptions): Promise<HarnessSession>;
-}
-
-export class SessionLost extends Error {
-  constructor(message = "The native session no longer exists.") {
-    super(message);
-    this.name = "SessionLost";
-  }
+  /**
+   * Rejects with `SessionLost` when `resume` names a session that no longer exists. `signal` says that nobody
+   * waits for it any more: end what was started.
+   */
+  start(options: SessionOptions, signal?: AbortSignal): Promise<HarnessSession>;
 }
 
 /** A native session as a cache of the log up to `seenSeq`. */

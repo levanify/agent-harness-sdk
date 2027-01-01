@@ -1,10 +1,10 @@
-import type { Conversation, McpServer, ToolCall } from "./contracts.ts";
+import type { Conversation, ServerAddress, ToolCall } from "./contracts.ts";
 
 /**
  * What "allow for this conversation" covers: one MCP tool, one exact command, or file edits. Undefined
  * for a command that nobody has named: that can only be allowed once.
  */
-export function scopeOf(call: ToolCall, servers: readonly McpServer[]): string | undefined {
+export function scopeOf(call: ToolCall, servers: readonly ServerAddress[]): string | undefined {
   switch (call.kind) {
     case "mcp": {
       // With its address: later, another server may have the same name.
@@ -24,7 +24,7 @@ export function scopeOf(call: ToolCall, servers: readonly McpServer[]): string |
 export function isAllowed(
   call: ToolCall,
   conversation: Conversation,
-  servers: readonly McpServer[],
+  servers: readonly ServerAddress[],
 ): boolean {
   if (conversation.approval === "auto") return true;
   if (call.kind === "mcp") {

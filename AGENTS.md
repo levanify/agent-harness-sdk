@@ -25,10 +25,48 @@ The browser tests use Google Chrome, or the browser that `CHROMIUM` names. `RAND
 
 ## Where things go
 
+<!-- map: made from standard.json by `node scripts/standard.mjs --write` -->
+
+| Path                             | Kind     | Holds                                                    |
+| -------------------------------- | -------- | -------------------------------------------------------- |
+| `packages/core/src/contracts.ts` | data     | the words that every part shares                         |
+| `packages/core/src/errors.ts`    | data     | what can go wrong, as values                             |
+| `packages/core/src/api.ts`       | data     | what goes over HTTP                                      |
+| `packages/core/src/ports.ts`     | data     | what programs with promises give the engine              |
+| `packages/core/src/events.ts`    | rules    | what an event does to an item                            |
+| `packages/core/src/view.ts`      | rules    | a conversation as a page shows it                        |
+| `packages/core/src/models.ts`    | rules    | the models and who runs them                             |
+| `packages/core/src/policy.ts`    | rules    | which tools run without a question                       |
+| `packages/core/src/handoff.ts`   | rules    | what the next harness is told                            |
+| `packages/core/src/results.ts`   | rules    | how a turn ended, in words                               |
+| `packages/core/src/promises.ts`  | runtime  | the engine for programs with promises                    |
+| `packages/core/src/index.ts`     | index    | what programs with promises import                       |
+| `packages/core/src/effect.ts`    | index    | what programs on Effect import                           |
+| `packages/core/src/pages.ts`     | index    | what pages import                                        |
+| `packages/core/src/`             | services | conversations, turns and sessions                        |
+| `packages/harnesses/src/`        | services | what one lab's program says, the gateway and the sandbox |
+| `packages/server/src/`           | services | the HTTP server around it                                |
+| `packages/client/src/`           | pages    | the client for browsers, and its hooks                   |
+| `examples/`                      | script   | programs that use this                                   |
+| `evals/`                         | script   | how much the next model still knows                      |
+| `scripts/`                       | script   | commands for who works on this                           |
+
+| Kind     | What it is                                                                         | May import                      |
+| -------- | ---------------------------------------------------------------------------------- | ------------------------------- |
+| data     | schemas, IDs and errors                                                            | data                            |
+| rules    | product logic and calculations, as plain functions                                 | rules, data                     |
+| runtime  | the one bridge between promises and Effect, and the public functions with promises | everything                      |
+| index    | what a package shows to others: only export lines                                  | what it shows                   |
+| services | rights, transactions, jobs and calls to other systems                              | services, rules, data, settings |
+| pages    | what runs in a browser                                                             | pages, client, rules, data      |
+| script   | tools for the people and agents who work here                                      | everything                      |
+
+<!-- /map -->
+
 | You change                                | It goes in                                         | Prove it in                                                  |
 | ----------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------ |
 | A type that others see                    | `packages/core/src/contracts.ts`, `api.ts`         | the compiler lists who has to decide                         |
-| How a turn behaves                        | `packages/core/src/engine.ts`, `turn.ts`           | `packages/core/test/rules.test.ts`, `random.test.ts`         |
+| How a turn behaves                        | `engine.ts`, `run.ts`, `turn.ts` in `core/src`     | `packages/core/test/rules.test.ts`, `random.test.ts`         |
 | Whether a tool call needs an answer       | `packages/core/src/policy.ts`                      | `packages/core/test/approvals.test.ts`                       |
 | What the next harness is told             | `packages/core/src/handoff.ts`                     | `packages/core/test/handoff.test.ts`                         |
 | What one lab's program says or does wrong | its adapter and `*-protocol.ts` in `harnesses/src` | `packages/harnesses/test/conformance.ts`                     |
@@ -70,7 +108,7 @@ Every endpoint, exported function and command is in `catalogue.json` with the te
 - Read what a program sends with the schemas in its `*-protocol.ts`, never with a cast.
 - No real key or MCP header may reach a harness, a log, an event or an error message.
 - Harness versions are pinned, except `agy`. Read `docs/research/` before you raise one, and run everything again.
-- An expected failure is a `HarnessError` whose message says what to do next.
+- An expected failure is a typed error of `packages/core/src/errors.ts` whose message says what to do next. Programs with promises get it as a `HarnessError`.
 - Trust our own types. Check data where it enters: HTTP, the output of a program, a sandbox.
 - Comments say why, not what. No dead code, and no options that nobody asked for.
 - For a bug, commit the test that fails first, then the fix.

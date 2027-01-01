@@ -1,9 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreDependencies": ["react"],
+  "ignoreDependencies": ["@effect/language-service", "react"],
   "ignoreBinaries": ["agy"],
   "workspaces": {
-    ".": { "entry": ["evals/*.ts"] },
+    ".": {
+      "entry": ["evals/*.ts"]
+    },
     "packages/harnesses": {
       "entry": ["src/sandbox/worker.ts"],
       "ignoreDependencies": ["@openai/codex"]

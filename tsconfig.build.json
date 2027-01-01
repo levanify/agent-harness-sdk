@@ -11,6 +11,8 @@
     "paths": {
       "@levanify/harness-client": ["./packages/client/dist/index.d.ts"],
       "@levanify/harness-core": ["./packages/core/dist/index.d.ts"],
+      "@levanify/harness-core/effect": ["./packages/core/dist/effect.d.ts"],
+      "@levanify/harness-core/pages": ["./packages/core/dist/pages.d.ts"],
       "@levanify/harness-adapters": ["./packages/harnesses/dist/index.d.ts"]
     }
   }

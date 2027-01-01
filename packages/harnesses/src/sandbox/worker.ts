@@ -2,7 +2,7 @@ import { Answers, type HarnessSession, SessionLost } from "@levanify/harness-cor
 import { z } from "zod";
 import { RpcPeer } from "../json-rpc.ts";
 import { harnesses } from "../registry.ts";
-import { serverAsks } from "./protocol.ts";
+import { of, serverAsks } from "./protocol.ts";
 import { openTunnel } from "./tunnel.ts";
 
 /** Runs inside the sandbox: one harness session, driven over stdin and stdout. */
@@ -38,7 +38,7 @@ peer.onRequest = async (method, params) => {
         complete: (item, status) => peer.notify("item.completed", { item, status }),
         notice: (message) => peer.notify("notice", { message }),
         approve: (call, reason) => peer.call("approve", { call, reason }, z.boolean()),
-        question: (questions) => peer.call("question", { questions }, Answers),
+        question: (questions) => peer.call("question", { questions }, of(Answers)),
       });
     case "interrupt":
       return session.interrupt();

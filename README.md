@@ -84,14 +84,14 @@ To run it inside your own Node server, use `createHarnessServer` from `@levanify
 ```json
 {
   "dependencies": {
-    "@agent-access/client": "file:files/agent-access-client-0.3.0.tgz",
+    "@agent-access/client": "file:files/agent-access-client-0.5.1.tgz",
     "@levanify/harness-server": "file:files/levanify-harness-server-0.5.0.tgz",
     "@levanify/harness-client": "file:files/levanify-harness-client-0.5.0.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@agent-access/client": "file:files/agent-access-client-0.3.0.tgz",
-      "@agent-kit/database": "file:files/agent-kit-database-0.1.0.tgz",
+      "@agent-access/client": "file:files/agent-access-client-0.5.1.tgz",
+      "@agent-kit/database": "file:files/agent-kit-database-0.2.0.tgz",
       "@levanify/harness-core": "file:files/levanify-harness-core-0.5.0.tgz",
       "@levanify/harness-adapters": "file:files/levanify-harness-adapters-0.5.0.tgz"
     }

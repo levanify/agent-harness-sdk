@@ -15,10 +15,10 @@ import type {
   SavedKey,
   Sent,
   Settings,
-} from "@levanify/harness-core";
+} from "@levanify/harness-core/pages";
 
-export type * from "@levanify/harness-core";
-export { applyEvent, emptyView } from "@levanify/harness-core";
+export type * from "@levanify/harness-core/pages";
+export { applyEvent, emptyView } from "@levanify/harness-core/pages";
 
 export type ClientOptions = {
   baseUrl: string;

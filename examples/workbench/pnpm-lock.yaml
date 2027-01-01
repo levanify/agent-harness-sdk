@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@agent-access/client': file:../../vendor/agent-access-client-0.3.0.tgz
+  '@agent-access/client': file:../../vendor/agent-access-client-0.5.1.tgz
   '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
   '@office/ooxml': file:../../../agent-office-sdk/packaging/dist/packages/ooxml
   '@office/draw': file:../../../agent-office-sdk/packaging/dist/packages/draw
@@ -19,8 +19,8 @@ importers:
   .:
     dependencies:
       '@agent-access/client':
-        specifier: file:../../vendor/agent-access-client-0.3.0.tgz
-        version: file:../../vendor/agent-access-client-0.3.0.tgz
+        specifier: file:../../vendor/agent-access-client-0.5.1.tgz
+        version: file:../../vendor/agent-access-client-0.5.1.tgz
       '@fontsource-variable/schibsted-grotesk':
         specifier: ^5.2.8
         version: 5.3.1
@@ -88,9 +88,11 @@ importers:
 
 packages:
 
-  '@agent-access/client@file:../../vendor/agent-access-client-0.3.0.tgz':
-    resolution: {integrity: sha512-6XjXEjbD81FsNDtFKkz92wsDPwJPiGt06gP780Nq04aQSawNTZFv3eDr5hZnCiPa+uXY4W8KxIksemjxP8pmSw==, tarball: file:../../vendor/agent-access-client-0.3.0.tgz}
-    version: 0.3.0
+  '@agent-access/client@file:../../vendor/agent-access-client-0.5.1.tgz':
+    resolution: {integrity: sha512-GYnfqRytSTC576hV0v3GTaX+KG7tNdZGRUSWl3MVpIh7AKfv0dyJFl4Sq+q5T/m2VSkOCC86ZCDPrOC4Y9nO7Q==, tarball: file:../../vendor/agent-access-client-0.5.1.tgz}
+    version: 0.5.1
+    peerDependencies:
+      effect: 4.2.3
 
   '@embedpdf/pdfium@2.15.1':
     resolution: {integrity: sha512-qDH4gEkGSQT0iM+07Hpm3LyvoB7PEFbW3Qyk6+LPkEYLJYfHagkHM1OzYlDq2EDOhJRguykTkzdMOT3/w27x5Q==}
@@ -1164,7 +1166,7 @@ packages:
 
 snapshots:
 
-  '@agent-access/client@file:../../vendor/agent-access-client-0.3.0.tgz': {}
+  '@agent-access/client@file:../../vendor/agent-access-client-0.5.1.tgz': {}
 
   '@embedpdf/pdfium@2.15.1': {}
 
@@ -1298,7 +1300,7 @@ snapshots:
 
   '@office/react@file:../../../agent-office-sdk/packaging/dist/packages/react(react@19.3.1)':
     dependencies:
-      '@agent-access/client': file:../../vendor/agent-access-client-0.3.0.tgz
+      '@agent-access/client': file:../../vendor/agent-access-client-0.5.1.tgz
       '@office/core': file:../../../agent-office-sdk/packaging/dist/packages/core
       '@office/deck': file:../../../agent-office-sdk/packaging/dist/packages/deck(react@19.3.1)
       '@office/doc': file:../../../agent-office-sdk/packaging/dist/packages/doc(react@19.3.1)
@@ -1310,7 +1312,7 @@ snapshots:
 
   '@office/server@file:../../../agent-office-sdk/packaging/dist/packages/server(react@19.3.1)':
     dependencies:
-      '@agent-access/client': file:../../vendor/agent-access-client-0.3.0.tgz
+      '@agent-access/client': file:../../vendor/agent-access-client-0.5.1.tgz
       '@embedpdf/pdfium': 2.15.1
       '@modelcontextprotocol/sdk': 1.32.3(zod@4.6.7)
       '@napi-rs/canvas': 1.2.1

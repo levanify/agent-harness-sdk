@@ -10,7 +10,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@agent-access/client": "file:../../vendor/agent-access-client-0.3.0.tgz",
+    "@agent-access/client": "file:../../vendor/agent-access-client-0.5.1.tgz",
     "@fontsource-variable/schibsted-grotesk": "^5.2.8",
     "@hono/node-server": "2.1.13",
     "@levanify/harness-client": "link:../../packages/client",

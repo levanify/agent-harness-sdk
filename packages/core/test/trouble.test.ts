@@ -92,7 +92,7 @@ describe("when things go wrong at a bad moment", () => {
 });
 
 describe("somebody who may not go on", () => {
-  beforeEach(() => void vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }));
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
   afterEach(() => void vi.useRealTimers());
 
   /** A turn that asks for something and would wait for ever. */

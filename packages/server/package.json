@@ -8,8 +8,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@agent-access/client": "file:../../vendor/agent-access-client-0.3.0.tgz",
-    "@agent-kit/database": "file:../../vendor/agent-kit-database-0.1.0.tgz",
+    "@agent-access/client": "file:../../vendor/agent-access-client-0.5.1.tgz",
+    "@agent-kit/database": "file:../../vendor/agent-kit-database-0.2.0.tgz",
     "@hono/node-server": "2.1.13",
     "@levanify/harness-adapters": "workspace:*",
     "@levanify/harness-core": "workspace:*",

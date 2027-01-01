@@ -1,4 +1,4 @@
-import type { Image } from "@levanify/harness-core";
+import type { Image } from "@levanify/harness-core/pages";
 
 /** What the providers scale down to themselves, so that nothing visible is lost. */
 const MAX_SIDE = 2_000;

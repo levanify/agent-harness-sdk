@@ -1,0 +1,110 @@
+{
+  "map": [
+    {
+      "path": "packages/core/src/contracts.ts",
+      "kind": "data",
+      "holds": "the words that every part shares"
+    },
+    {
+      "path": "packages/core/src/errors.ts",
+      "kind": "data",
+      "holds": "what can go wrong, as values"
+    },
+    {
+      "path": "packages/core/src/api.ts",
+      "kind": "data",
+      "holds": "what goes over HTTP"
+    },
+    {
+      "path": "packages/core/src/ports.ts",
+      "kind": "data",
+      "holds": "what programs with promises give the engine"
+    },
+    {
+      "path": "packages/core/src/events.ts",
+      "kind": "rules",
+      "holds": "what an event does to an item"
+    },
+    {
+      "path": "packages/core/src/view.ts",
+      "kind": "rules",
+      "holds": "a conversation as a page shows it"
+    },
+    {
+      "path": "packages/core/src/models.ts",
+      "kind": "rules",
+      "holds": "the models and who runs them"
+    },
+    {
+      "path": "packages/core/src/policy.ts",
+      "kind": "rules",
+      "holds": "which tools run without a question"
+    },
+    {
+      "path": "packages/core/src/handoff.ts",
+      "kind": "rules",
+      "holds": "what the next harness is told"
+    },
+    {
+      "path": "packages/core/src/results.ts",
+      "kind": "rules",
+      "holds": "how a turn ended, in words"
+    },
+    {
+      "path": "packages/core/src/promises.ts",
+      "kind": "runtime",
+      "holds": "the engine for programs with promises"
+    },
+    {
+      "path": "packages/core/src/index.ts",
+      "kind": "index",
+      "holds": "what programs with promises import"
+    },
+    {
+      "path": "packages/core/src/effect.ts",
+      "kind": "index",
+      "holds": "what programs on Effect import"
+    },
+    {
+      "path": "packages/core/src/pages.ts",
+      "kind": "index",
+      "holds": "what pages import"
+    },
+    {
+      "path": "packages/core/src/",
+      "kind": "services",
+      "holds": "conversations, turns and sessions"
+    },
+    {
+      "path": "packages/harnesses/src/",
+      "kind": "services",
+      "holds": "what one lab's program says, the gateway and the sandbox"
+    },
+    {
+      "path": "packages/server/src/",
+      "kind": "services",
+      "holds": "the HTTP server around it"
+    },
+    {
+      "path": "packages/client/src/",
+      "kind": "pages",
+      "holds": "the client for browsers, and its hooks"
+    },
+    {
+      "path": "examples/",
+      "kind": "script",
+      "holds": "programs that use this"
+    },
+    {
+      "path": "evals/",
+      "kind": "script",
+      "holds": "how much the next model still knows"
+    },
+    {
+      "path": "scripts/",
+      "kind": "script",
+      "holds": "commands for who works on this"
+    }
+  ],
+  "old": ["packages/harnesses/src/", "packages/server/src/"]
+}

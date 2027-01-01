@@ -1,5 +1,4 @@
 import type { TurnResult } from "./contracts.ts";
-import { HarnessError } from "./errors.ts";
 
 /** How a turn ended that did not end by itself, in the words that the user reads. */
 
@@ -43,14 +42,9 @@ export function stopResult(reason: StopReason | undefined): TurnResult | undefin
   }
 }
 
-export function failure(error: unknown): TurnResult {
-  if (error instanceof HarnessError) {
-    return { status: "failed", code: "harness", message: error.message };
-  }
-  console.error("harness failure", error);
-  return {
-    status: "failed",
-    code: "harness",
-    message: "The harness stopped unexpectedly. Try again.",
-  };
-}
+/** Nobody outside is told more about a mistake. */
+export const broken: TurnResult = {
+  status: "failed",
+  code: "harness",
+  message: "The harness stopped unexpectedly. Try again.",
+};

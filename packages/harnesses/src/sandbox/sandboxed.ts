@@ -11,7 +11,7 @@ import {
 } from "@levanify/harness-core";
 import { RpcPeer } from "../json-rpc.ts";
 import { harnesses } from "../registry.ts";
-import { fromWorker, Started, workerAsks } from "./protocol.ts";
+import { fromWorker, of, Started, workerAsks } from "./protocol.ts";
 import { serveTunnel } from "./tunnel.ts";
 
 /**
@@ -98,7 +98,7 @@ class SandboxedSession implements HarnessSession {
   async run(prompt: Prompt, turn: TurnContext): Promise<TurnOutcome> {
     this.#turn = turn;
     try {
-      return await this.#peer.call("run", { prompt }, TurnOutcome);
+      return await this.#peer.call("run", { prompt }, of(TurnOutcome));
     } finally {
       this.#turn = undefined;
     }
