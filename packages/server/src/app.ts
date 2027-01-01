@@ -51,11 +51,6 @@ const parse = <T, E>(shape: Schema.Codec<T, E>, value: unknown) =>
       (error) => new Invalid({ message: problemText(explain(error)) }),
     ),
   );
-/** Begins with a comment. Node sends nothing, not even the headers, before the first byte. */
-const opening = () =>
-  new TransformStream<Uint8Array, Uint8Array>({
-    start: (stream) => stream.enqueue(new TextEncoder().encode(":\n\n")),
-  });
 const Json = Schema.fromJsonString(Schema.Unknown);
 const read = <T, E>(ask: Ask, shape: Schema.Codec<T, E>) =>
   Effect.flatMap(
@@ -308,11 +303,10 @@ export function harnessApp(setup: AppSetup) {
             ),
           );
           // Proxies close connections that say nothing.
-          const answer = yield* serverEvents(told, {
+          return yield* serverEvents(told, {
             beat: "15 seconds",
             headers: { "x-accel-buffering": "no" },
           });
-          return new Response(answer.body?.pipeThrough(opening()), answer);
         }),
       ),
     ],

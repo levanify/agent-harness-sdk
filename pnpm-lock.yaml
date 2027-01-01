@@ -101,8 +101,8 @@ importers:
   packages/core:
     dependencies:
       '@agent-kit/product':
-        specifier: file:../../vendor/agent-kit-product-0.2.1.tgz
-        version: file:vendor/agent-kit-product-0.2.1.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)
+        specifier: file:../../vendor/agent-kit-product-0.2.2.tgz
+        version: file:vendor/agent-kit-product-0.2.2.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)
       effect:
         specifier: 4.2.3
         version: 4.2.3
@@ -110,8 +110,8 @@ importers:
   packages/harnesses:
     dependencies:
       '@agent-kit/product':
-        specifier: file:../../vendor/agent-kit-product-0.2.1.tgz
-        version: file:vendor/agent-kit-product-0.2.1.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)
+        specifier: file:../../vendor/agent-kit-product-0.2.2.tgz
+        version: file:vendor/agent-kit-product-0.2.2.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.357
         version: 0.3.357(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(zod@4.6.7)
@@ -137,8 +137,8 @@ importers:
         specifier: file:../../vendor/agent-kit-database-0.2.0.tgz
         version: file:vendor/agent-kit-database-0.2.0.tgz(effect@4.2.3)
       '@agent-kit/product':
-        specifier: file:../../vendor/agent-kit-product-0.2.1.tgz
-        version: file:vendor/agent-kit-product-0.2.1.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)
+        specifier: file:../../vendor/agent-kit-product-0.2.2.tgz
+        version: file:vendor/agent-kit-product-0.2.2.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)
       '@effect/platform-node':
         specifier: 4.2.3
         version: 4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0))
@@ -180,9 +180,9 @@ packages:
       effect:
         optional: true
 
-  '@agent-kit/product@file:vendor/agent-kit-product-0.2.1.tgz':
-    resolution: {integrity: sha512-Q/QsH8F3NNDtbjy2b+aaBNDa9//x+/fab30bhDfB1phBGkSx7WQ4Oy2KnaNo1G9GC/YMzPdYuUe3uuiy6DxJyQ==, tarball: file:vendor/agent-kit-product-0.2.1.tgz}
-    version: 0.2.1
+  '@agent-kit/product@file:vendor/agent-kit-product-0.2.2.tgz':
+    resolution: {integrity: sha512-se28hp0lCBocD8PnuSZeas5kn38mP7BNmj0MSgDnccQeLb+5Uo0AaRgPy9yDqCZKHDqrMSGvbyqzJnrrIrd0MQ==, tarball: file:vendor/agent-kit-product-0.2.2.tgz}
+    version: 0.2.2
     peerDependencies:
       '@effect/platform-node': 4.2.3
       effect: 4.2.3
@@ -2305,7 +2305,7 @@ snapshots:
     transitivePeerDependencies:
       - pg-native
 
-  '@agent-kit/product@file:vendor/agent-kit-product-0.2.1.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)':
+  '@agent-kit/product@file:vendor/agent-kit-product-0.2.2.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)':
     optionalDependencies:
       '@effect/platform-node': 4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0))
       effect: 4.2.3
