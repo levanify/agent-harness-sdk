@@ -5,33 +5,22 @@ import type * as contracts from "./contracts.ts";
 import * as shapes from "./contracts.ts";
 import { type EngineService, makeEngine } from "./engine.ts";
 import * as errors from "./errors.ts";
+import { generatorOf } from "./generator.ts";
 import { makeMemoryStore } from "./memory.ts";
 import { modelNamed } from "./models.ts";
 import * as parts from "./parts.ts";
 import type * as ports from "./ports.ts";
 import type { Limits } from "./run.ts";
 
-const STATUS = {
-  invalid: 400,
-  unauthorized: 401,
-  no_credits: 402,
-  forbidden: 403,
-  not_found: 404,
-  conflict: 409,
-  missing_credential: 424,
-  limit: 429,
-  upstream: 502,
-} as const satisfies Record<errors.ErrorCode, number>;
-
 /** Every expected failure. `message` says what is wrong and what to do next. */
 export class HarnessError extends Error {
   override readonly name = "HarnessError";
   readonly code: errors.ErrorCode;
-  readonly status: (typeof STATUS)[errors.ErrorCode];
+  readonly status: (typeof errors.STATUS)[errors.ErrorCode];
   constructor(code: errors.ErrorCode, message: string) {
     super(message);
     this.code = code;
-    this.status = STATUS[code];
+    this.status = errors.STATUS[code];
   }
 }
 export class SessionLost extends Error {
@@ -41,7 +30,7 @@ export class SessionLost extends Error {
   }
 }
 
-const isCode = (code: string): code is errors.ErrorCode => Object.hasOwn(STATUS, code);
+const isCode = (code: string): code is errors.ErrorCode => Object.hasOwn(errors.STATUS, code);
 /** What a program hears: our refusals as the one error that it knows, and what its own parts threw as it was. */
 export const errorOf = (error: unknown): unknown => {
   if (error instanceof errors.PartFailed) return error.cause;
@@ -128,12 +117,47 @@ const promisedServer = (server: parts.McpServer): contracts.McpServer => {
     ...(discover && { discover: promised(discover) }),
   };
 };
-const gatewayFrom = (gateway: ports.Gateway): parts.Gateway["Service"] => ({
-  grant: (credential, servers) =>
-    Effect.acquireRelease(
-      ask("gateway", () => gateway.grant(credential, servers.map(promisedServer))),
-      (grant) => Effect.sync(() => grant.revoke()),
-    ),
+/** What was made on Effect and handed out with promises, so that the engine need not go through those again. */
+const harnessesMade = new WeakMap<ports.Harness, parts.Harness>();
+const gatewaysMade = new WeakMap<ports.Gateway, parts.Gateway["Service"]>();
+
+const gatewayFrom = (gateway: ports.Gateway): parts.Gateway["Service"] =>
+  gatewaysMade.get(gateway) ?? {
+    grant: (credential, servers) =>
+      Effect.acquireRelease(
+        ask("gateway", () => gateway.grant(credential, servers.map(promisedServer))),
+        (grant) => Effect.sync(() => grant.revoke()),
+      ),
+  };
+/** A gateway on Effect, for programs with promises. `more` is what else it offers them. */
+export const promisedGateway = <More extends object>(
+  gateway: parts.Gateway["Service"],
+  more: More,
+): ports.Gateway & More => {
+  const made = {
+    ...more,
+    grant: (credential: contracts.Credential, servers: readonly contracts.McpServer[]) => {
+      const scope = Scope.makeUnsafe();
+      const close = Scope.close(scope, Exit.void);
+      const granted = gateway.grant(credential, servers.map(serverFrom)).pipe(
+        Scope.provide(scope),
+        Effect.onError(() => close),
+      );
+      return run(granted).then((grant) => ({
+        ...grant,
+        revoke: () => {
+          Effect.runFork(close);
+        },
+      }));
+    },
+  };
+  gatewaysMade.set(made, gateway);
+  return made;
+};
+/** Folders on Effect, for programs with promises. */
+export const promisedFolders = (folders: parts.Folders["Service"]): ports.Folders => ({
+  open: promised(folders.open),
+  remove: promised(folders.remove),
 });
 
 /** For as long as the scope. Who no longer waits for a start has whatever still comes of it closed. */
@@ -157,25 +181,65 @@ const startOf = (harness: ports.Harness, options: ports.SessionOptions) =>
     (session) => Effect.promise(() => session.close().catch(() => {})),
     { interruptible: true },
   );
-const harnessFrom = (harness: ports.Harness): parts.Harness => ({
-  id: harness.id,
-  accepts: harness.accepts,
-  start: (options) =>
-    Effect.map(startOf(harness, options), (session) => ({
-      id: session.id,
-      run: (prompt, turn) =>
-        Effect.tryPromise({
-          try: () =>
-            session.run(prompt, {
-              ...{ start: turn.start, delta: turn.delta, complete: turn.complete },
-              ...{ notice: turn.notice, approve: promised(turn.approve) },
-              question: promised(turn.question),
-            }),
-          catch: failureOf("harness"),
-        }),
-      interrupt: ask("harness", () => session.interrupt()),
-    })),
-});
+export const harnessFrom = (harness: ports.Harness): parts.Harness =>
+  harnessesMade.get(harness) ?? {
+    id: harness.id,
+    accepts: harness.accepts,
+    start: (options) =>
+      Effect.map(startOf(harness, options), (session) => ({
+        id: session.id,
+        run: (prompt, turn) =>
+          Effect.tryPromise({
+            try: () =>
+              session.run(prompt, {
+                ...{ start: turn.start, delta: turn.delta, complete: turn.complete },
+                ...{ notice: turn.notice, approve: promised(turn.approve) },
+                question: promised(turn.question),
+              }),
+            catch: failureOf("harness"),
+          }),
+        interrupt: ask("harness", () => session.interrupt()),
+      })),
+  };
+
+/** The functions of a turn, for a harness on Effect whose caller has promises. */
+const contextFrom = (turn: ports.TurnContext): parts.TurnContext => {
+  const answered = <A>(call: () => Promise<A>) =>
+    Effect.tryPromise({ try: call, catch: () => new errors.TurnStopped() });
+  return {
+    start: (item) => turn.start(item),
+    delta: (itemId, delta) => turn.delta(itemId, delta),
+    complete: (item, status) => turn.complete(item, status),
+    notice: (message) => turn.notice(message),
+    approve: (call, reason) => answered(() => turn.approve(call, reason)),
+    question: (questions) => answered(() => turn.question(questions)),
+  };
+};
+/** A harness on Effect, for programs with promises. */
+export const promisedHarness = (harness: parts.Harness): ports.Harness => {
+  const made: ports.Harness = {
+    id: harness.id,
+    accepts: harness.accepts,
+    start: (options, signal) => {
+      const scope = Scope.makeUnsafe();
+      const close = Scope.close(scope, Exit.void);
+      const started = harness.start(options).pipe(
+        Scope.provide(scope),
+        Effect.onError(() => close),
+        Effect.map((session) => ({
+          id: session.id,
+          run: (prompt: ports.Prompt, turn: ports.TurnContext) =>
+            run(session.run(prompt, contextFrom(turn))),
+          interrupt: () => run(session.interrupt),
+          close: () => run(close),
+        })),
+      );
+      return Effect.runPromiseExit(started, { ...(signal && { signal }) }).then(settledBy);
+    },
+  };
+  harnessesMade.set(made, harness);
+  return made;
+};
 
 export type EngineOptions = {
   auditApproval?: (event: parts.ApprovalRecord) => void;
@@ -228,20 +292,6 @@ const hostFrom = (options: EngineOptions): parts.Host["Service"] => ({
 
 /** As before: what nobody could be told goes to the error output. */
 const logs = Logger.layer([Logger.withConsoleError(Logger.formatSimple)]);
-
-/** As the generator that programs know: nothing happens before the first `next`, and a `break` ends it. */
-function generatorOf<A>(events: AsyncIterable<A>): AsyncGenerator<A> {
-  const all = events[Symbol.asyncIterator]();
-  const end = () => Promise.resolve(all.return?.());
-  const generator: AsyncGenerator<A> = {
-    next: () => all.next(),
-    return: (value) => end().then(() => ({ done: true, value })),
-    throw: (error) => end().then(() => Promise.reject(error)),
-    [Symbol.asyncIterator]: () => generator,
-    [Symbol.asyncDispose]: () => end().then(() => {}),
-  };
-  return generator;
-}
 
 export class Engine {
   readonly models: readonly contracts.Model[];

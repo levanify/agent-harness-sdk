@@ -3,13 +3,16 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { pipeline } from "node:stream";
+import { newId } from "@agent-kit/product/effect";
 import {
   type Credential,
   type Gateway,
-  HarnessError,
+  Invalid,
   type McpServer,
   type ModelAccess,
-} from "@levanify/harness-core";
+  PartFailed,
+} from "@levanify/harness-core/effect";
+import { Effect, FiberSet, Result } from "effect";
 import { readableToolLists } from "./tool-schemas.ts";
 
 type Upstream = {
@@ -27,11 +30,10 @@ export type GatewayOptions = {
   trustedHosts?: readonly string[];
 };
 
-export type RunningGateway = Gateway & {
-  port: number;
-  /** Throws when a user may not have this server call that address. */
-  check(url: string): void;
-  close(): Promise<void>;
+export type RunningGateway = Gateway["Service"] & {
+  readonly port: number;
+  /** Whether a user may have this server call that address. */
+  readonly check: (url: string) => Result.Result<void, Invalid>;
 };
 
 /**
@@ -39,76 +41,121 @@ export type RunningGateway = Gateway & {
  * the real keys are added here. So commands a model runs, files a harness writes and anything that
  * reads its memory find nothing worth taking once the session is over.
  */
-export async function startGateway(options: GatewayOptions = {}): Promise<RunningGateway> {
+export const makeGateway = Effect.fnUntraced(function* (options: GatewayOptions = {}) {
   const trusted = new Set(options.trustedHosts ?? []);
-  const grants = new Map<string, Map<string, Upstream>>();
-  const server = http.createServer(async (request, response) => {
+  const grants = new Map<string, ReadonlyMap<string, Upstream>>();
+
+  const answer = Effect.fnUntraced(function* (
+    request: http.IncomingMessage,
+    response: http.ServerResponse,
+  ) {
     const [, token = "", name = "", rest = ""] =
       /^\/([^/]+)\/([^/?]+)(.*)$/.exec(request.url ?? "") ?? [];
     const upstream = grants.get(token)?.get(name);
     const target = upstream && targetOf(upstream, request.method ?? "", rest);
     if (!target) return refuse(response, 404, "Not available through this gateway.");
-    let passed: Record<string, string> | undefined;
-    try {
-      if (upstream.connected && !(await upstream.connected()))
-        return refuse(response, 403, "The user has removed or changed this connection.");
-      passed = await upstream.pass?.();
-    } catch (error) {
-      if (error instanceof HarnessError) return refuse(response, error.status, error.message);
-      console.error("A key could not be asked for.", error);
-      return refuse(response, 502, `There is no key for ${target.host} right now.`);
-    }
+    const passed = yield* passFor(upstream, target.host);
     // The harness may have given up while we waited.
     if (response.destroyed) return;
-    try {
-      const secrets = { ...upstream.headers, ...passed };
-      const known = trusted.has(hostOf(target)) || upstream.pass !== undefined;
-      forward(request, response, target, { ...upstream, headers: secrets }, known);
-    } catch {
-      // Node refuses some characters in a header, and a throw here would end the server.
-      refuse(response, 502, "The stored key or a header has a character that cannot be sent.");
-    }
+    const headers = { ...upstream.headers, ...passed };
+    const known = trusted.has(hostOf(target)) || upstream.pass !== undefined;
+    yield* Effect.try({
+      try: () => forward(request, response, target, { ...upstream, headers }, known),
+      // Node refuses some characters in a header.
+      catch: () => badHeader,
+    });
   });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const address = server.address();
-  if (typeof address !== "object" || !address) throw new Error("The gateway has no port.");
-  const { port } = address;
+  const serve = (request: http.IncomingMessage, response: http.ServerResponse) =>
+    Effect.match(answer(request, response), {
+      onSuccess: () => {},
+      onFailure: ({ status, message }) => refuse(response, status, message),
+    });
+
+  const run = yield* FiberSet.makeRuntime<never>();
+  const server = http.createServer((request, response) => void run(serve(request, response)));
+  const port = yield* Effect.acquireRelease(listen(server), () =>
+    Effect.callback<void>((resume) => {
+      server.close(() => resume(Effect.void));
+      server.closeAllConnections();
+    }),
+  );
+
+  const upstreamsOf = Effect.fnUntraced(function* (
+    credential: Credential,
+    servers: readonly McpServer[],
+  ) {
+    const upstreams = new Map<string, Upstream>();
+    const model = yield* Effect.fromResult(upstreamFor(credential));
+    if (model) {
+      yield* Effect.fromResult(checkUrl(model.base, trusted));
+      upstreams.set("model", model);
+    }
+    for (const server of servers) {
+      const base = yield* Effect.fromResult(parseUrl(server.url));
+      if (!server.pass) yield* Effect.fromResult(checkUrl(base, trusted));
+      upstreams.set(`mcp-${server.name}`, {
+        ...{ base, headers: server.headers ?? {}, paths: null },
+        ...(server.pass && { pass: server.pass }),
+        ...(server.connected && { connected: server.connected }),
+      });
+    }
+    return upstreams;
+  });
 
   return {
     port,
-    check: (url) => checkUrl(parseUrl(url), trusted),
-    async grant(credential, servers) {
-      const token = crypto.randomUUID();
-      const upstreams = new Map<string, Upstream>();
-      const model = upstreamFor(credential);
-      if (model) {
-        checkUrl(model.base, trusted);
-        upstreams.set("model", model);
-      }
-      for (const server of servers) {
-        const base = parseUrl(server.url);
-        if (!server.pass) checkUrl(base, trusted);
-        upstreams.set(`mcp-${server.name}`, {
-          ...{ base, headers: server.headers ?? {}, paths: null },
-          ...(server.pass && { pass: server.pass }),
-          ...(server.connected && { connected: server.connected }),
-        });
-      }
-      grants.set(token, upstreams);
+    check: (url) => Result.flatMap(parseUrl(url), (one) => checkUrl(one, trusted)),
+    grant: Effect.fn("Gateway.grant")(function* (credential, servers) {
+      const upstreams = yield* upstreamsOf(credential, servers);
+      const token = yield* Effect.acquireRelease(
+        Effect.tap(newId, (token) => Effect.sync(() => grants.set(token, upstreams))),
+        (token) => Effect.sync(() => grants.delete(token)),
+      );
       const root = `http://127.0.0.1:${port}/${token}`;
       return {
         access: accessFor(credential, `${root}/model`),
         mcpServers: servers.map(({ name }) => ({ name, url: `${root}/mcp-${name}` })),
-        revoke: () => grants.delete(token),
       };
-    },
-    close: () =>
-      new Promise((done) => {
-        server.close(() => done());
-        server.closeAllConnections();
-      }),
-  };
-}
+    }),
+  } satisfies RunningGateway;
+});
+
+/** What the harness hears in place of an answer. */
+type Said = { readonly status: number; readonly message: string };
+
+/** The headers that are good for minutes only. Why there are none is in the log, when it is a fault of ours. */
+const passFor = ({ connected, pass }: Upstream, host: string) =>
+  Effect.gen(function* () {
+    if (connected && !(yield* connected())) return yield* Effect.fail(removed);
+    return pass && (yield* pass());
+  }).pipe(
+    Effect.catchTag("PartFailed", ({ cause }) =>
+      Effect.andThen(
+        Effect.logError("A key could not be asked for.", cause),
+        Effect.fail<Said>({ status: 502, message: `There is no key for ${host} right now.` }),
+      ),
+    ),
+  );
+const removed: Said = {
+  status: 403,
+  message: "The user has removed or changed this connection.",
+};
+const badHeader: Said = {
+  status: 502,
+  message: "The stored key or a header has a character that cannot be sent.",
+};
+
+const listen = (server: http.Server) =>
+  Effect.callback<number, PartFailed>((resume) => {
+    const failed = (cause: unknown) => resume(new PartFailed({ part: "gateway", cause }));
+    server.once("error", failed);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", failed);
+      const address = server.address();
+      if (typeof address === "object" && address) resume(Effect.succeed(address.port));
+      else failed("The gateway has no port.");
+    });
+  });
 
 function accessFor(credential: Credential, baseUrl: string): ModelAccess {
   if (credential.type === "login") return { type: "login" };
@@ -118,59 +165,62 @@ function accessFor(credential: Credential, baseUrl: string): ModelAccess {
     : { type: "api", provider, baseUrl };
 }
 
-function upstreamFor(credential: Credential): Upstream | undefined {
+/** Where the model is, and what may be asked there. Nowhere for a login. */
+function upstreamFor(credential: Credential): Result.Result<Upstream | undefined, Invalid> {
   switch (credential.type) {
     case "anthropic":
-      return {
-        base: parseUrl(credential.baseUrl ?? "https://api.anthropic.com"),
+      return Result.map(parseUrl(credential.baseUrl ?? "https://api.anthropic.com"), (base) => ({
+        base,
         headers: { "x-api-key": credential.apiKey },
         // Not the rest of the API: with a shared key, batches and files are other people's.
         paths: /^(POST \/v1\/messages(\/count_tokens)?|GET \/v1\/models(\/[^/]+)?)$/,
-      };
+      }));
     case "openai":
-      return {
-        base: parseUrl(credential.baseUrl ?? "https://api.openai.com/v1"),
+      return Result.map(parseUrl(credential.baseUrl ?? "https://api.openai.com/v1"), (base) => ({
+        base,
         headers: { authorization: `Bearer ${credential.apiKey}` },
         paths: /^(POST \/responses(\/compact)?|GET \/models(\/[^/]+)?)$/,
-      };
+      }));
     case "gemini":
-      return {
-        base: parseUrl(credential.baseUrl ?? "https://generativelanguage.googleapis.com"),
-        headers: { "x-goog-api-key": credential.apiKey },
-        paths:
-          /^(GET \/v1(alpha|beta)?\/models(\/[^/:]+)?|POST \/v1(alpha|beta)?\/(models\/[^/:]+:(streamG|g)enerateContent|models\/[^/:]+:countTokens|cachedContents)|(GET|PATCH|DELETE) \/v1(alpha|beta)?\/cachedContents\/[^/]+)$/,
-      };
+      return Result.map(
+        parseUrl(credential.baseUrl ?? "https://generativelanguage.googleapis.com"),
+        (base) => ({
+          base,
+          headers: { "x-goog-api-key": credential.apiKey },
+          paths:
+            /^(GET \/v1(alpha|beta)?\/models(\/[^/:]+)?|POST \/v1(alpha|beta)?\/(models\/[^/:]+:(streamG|g)enerateContent|models\/[^/:]+:countTokens|cachedContents)|(GET|PATCH|DELETE) \/v1(alpha|beta)?\/cachedContents\/[^/]+)$/,
+        }),
+      );
     case "bedrock":
       if (!/^[a-z]{2}(-[a-z]+)+-\d$/.test(credential.region)) {
-        throw new HarnessError("invalid", `"${credential.region}" is not an AWS region.`);
+        return Result.fail(
+          new Invalid({ message: `"${credential.region}" is not an AWS region.` }),
+        );
       }
-      return {
+      return Result.succeed({
         base: new URL(`https://bedrock-runtime.${credential.region}.amazonaws.com`),
         headers: { authorization: `Bearer ${credential.apiKey}` },
         // Turns only. Claude Code also tries out other models with `/invoke`, on the owner's bill.
         paths: /^POST \/model\/[^/]+\/invoke-with-response-stream$/,
-      };
+      });
     case "login":
-      return undefined;
+      return Result.succeed(undefined);
   }
 }
 
-function parseUrl(text: string): URL {
-  if (!URL.canParse(text)) throw new HarnessError("invalid", `"${text}" is not a URL.`);
-  return new URL(text);
-}
+const parseUrl = (text: string): Result.Result<URL, Invalid> =>
+  URL.canParse(text)
+    ? Result.succeed(new URL(text))
+    : Result.fail(new Invalid({ message: `"${text}" is not a URL.` }));
 
 const hostOf = (url: URL) =>
   `${url.hostname}:${url.port || (url.protocol === "https:" ? 443 : 80)}`;
 
-function checkUrl(url: URL, trusted: ReadonlySet<string>): void {
-  if (trusted.has(hostOf(url)) && /^https?:$/.test(url.protocol)) return;
-  if (url.protocol !== "https:" || isPrivate(url.hostname)) {
-    throw new HarnessError(
-      "invalid",
-      `${url.origin} is not allowed: use a public https address. The operator of this server can trust a private host.`,
-    );
-  }
+function checkUrl(url: URL, trusted: ReadonlySet<string>): Result.Result<void, Invalid> {
+  if (trusted.has(hostOf(url)) && /^https?:$/.test(url.protocol)) return Result.void;
+  if (url.protocol === "https:" && !isPrivate(url.hostname)) return Result.void;
+  const message = `${url.origin} is not allowed: use a public https address. The operator of this server can trust a private host.`;
+  return Result.fail(new Invalid({ message }));
 }
 
 /** The address to call, or undefined if a harness has no business there. */
@@ -269,7 +319,7 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
     if (error) return callback(error, "", 0);
     const blocked = addresses.some(({ address }) => isPrivate(address));
     const [first] = addresses;
-    if (blocked || !first) return callback(new Error("Private address"), "", 0);
+    if (blocked || !first) return callback(new Invalid({ message: "Private address" }), "", 0);
     if (options.all) callback(null, addresses);
     else callback(null, first.address, first.family);
   });

@@ -1,18 +1,37 @@
 import net, { type AddressInfo } from "node:net";
 import { PassThrough } from "node:stream";
 import type { Item } from "@levanify/harness-core";
-import { expect, it } from "vitest";
+import { Effect, Exit, Result, Schema, Scope } from "effect";
+import { afterEach, expect, it } from "vitest";
+import { Unexpected } from "../src/errors.ts";
 import { sandboxed } from "../src/index.ts";
-import { RpcPeer } from "../src/json-rpc.ts";
+import { makePeer } from "../src/rpc.ts";
 import { serveTunnel } from "../src/sandbox/tunnel.ts";
 
+let scope = Scope.makeUnsafe();
+afterEach(async () => {
+  await Effect.runPromise(Scope.close(scope, Exit.void));
+  scope = Scope.makeUnsafe();
+});
+/** What the server holds of a sandbox that says `input`, with what it answers. */
+async function connected(session: string) {
+  const [input, output] = [new PassThrough(), new PassThrough()];
+  const said = { text: "" };
+  output.on("data", (chunk) => {
+    said.text += chunk;
+  });
+  const made = Effect.gen(function* () {
+    const peer = yield* makePeer(input, output);
+    return { peer, receive: yield* serveTunnel(peer, output, new URL(session)) };
+  });
+  return { ...(await Effect.runPromise(Scope.provide(made, scope))), input, said };
+}
+
 it("is not brought down by anything a command writes to the worker's output", async () => {
-  const input = new PassThrough();
-  const output = new PassThrough();
-  const peer = new RpcPeer(input, output);
-  const tunnel = serveTunnel(peer, output, new URL("http://127.0.0.1:9/token/"));
+  const { peer, receive, input, said } = await connected("http://127.0.0.1:9/token/");
   peer.onNotification = (method, params) => {
-    if (method.startsWith("http.")) tunnel.receive(method, params);
+    if (method.startsWith("http.")) receive(method, params);
+    return Result.void;
   };
   const request = (params: object) => JSON.stringify({ method: "http.request", params });
   const head = { id: 1, method: "GET", path: "/token/model", headers: {} };
@@ -33,34 +52,23 @@ it("is not brought down by anything a command writes to the worker's output", as
     input.write(`${line}\n`);
   }
   input.write('{"id":7,"method":"ask","params":{}}\n');
-  let answer = "";
-  output.on("data", (chunk) => {
-    answer += chunk;
-  });
-  await expect.poll(() => answer).toContain('"id":7,"error"');
-  expect(answer).not.toContain('"method":"http.response"');
+  await expect.poll(() => said.text).toContain('"id":7,"error"');
+  expect(said.text).not.toContain('"method":"http.response"');
 
   // What an adapter cannot read ends that one process, and not the server.
-  peer.onNotification = () => {
-    throw new Error("Not what this adapter knows.");
-  };
+  peer.onNotification = () =>
+    Result.fail(new Unexpected({ message: "Not what this adapter knows." }));
   input.write('{"method":"changed"}\n');
-  await peer.closed;
-  await expect(peer.call("run", {})).rejects.toThrow(/ended/);
+  await Effect.runPromise(peer.closed);
+  await expect(Effect.runPromise(peer.call("run", {}, Schema.Unknown))).rejects.toThrow(/ended/);
 });
 
 it("keeps no more than it must for a server that does not read", async () => {
   const deaf = net.createServer((socket) => socket.on("error", () => {}).pause());
   await new Promise<void>((done) => deaf.listen(0, "127.0.0.1", done));
   const { port } = deaf.address() as AddressInfo;
-  const [input, output] = [new PassThrough(), new PassThrough()];
-  let answer = "";
-  output.on("data", (chunk) => {
-    answer += chunk;
-  });
-  const peer = new RpcPeer(input, output);
-  const tunnel = serveTunnel(peer, output, new URL(`http://127.0.0.1:${port}/token/`));
-  peer.onNotification = (method, params) => tunnel.receive(method, params);
+  const { peer, receive, input, said } = await connected(`http://127.0.0.1:${port}/token/`);
+  peer.onNotification = (method, params) => Result.succeed(receive(method, params));
   const say = async (method: string, params: object) => {
     if (!input.write(`${JSON.stringify({ method, params })}\n`))
       await new Promise((done) => input.once("drain", done));
@@ -68,8 +76,7 @@ it("keeps no more than it must for a server that does not read", async () => {
   await say("http.request", { id: 1, method: "POST", path: "/token/mcp-x", headers: {} });
   const data = "A".repeat(1 << 20);
   for (let sent = 0; sent < 200; sent++) await say("http.request.data", { id: 1, data });
-  await expect.poll(() => answer).toContain('"method":"http.response.abort"');
-  tunnel.close();
+  await expect.poll(() => said.text).toContain('"method":"http.response.abort"');
   deaf.close();
 });
 

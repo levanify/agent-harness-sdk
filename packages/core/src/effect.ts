@@ -16,6 +16,13 @@ export type {
   Prompt,
   SessionOptions,
 } from "./ports.ts";
-export { errorOf, promisedStore } from "./promises.ts";
+export {
+  errorOf,
+  harnessFrom,
+  promisedFolders,
+  promisedGateway,
+  promisedHarness,
+  promisedStore,
+} from "./promises.ts";
 export type { Limits } from "./run.ts";
 export { applyEvent, emptyView, type View, type ViewItem, type ViewTurn } from "./view.ts";

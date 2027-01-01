@@ -27,29 +27,35 @@ The browser tests use Google Chrome, or the browser that `CHROMIUM` names. `RAND
 
 <!-- map: made from standard.json by `node scripts/standard.mjs --write` -->
 
-| Path                             | Kind     | Holds                                                    |
-| -------------------------------- | -------- | -------------------------------------------------------- |
-| `packages/core/src/contracts.ts` | data     | the words that every part shares                         |
-| `packages/core/src/errors.ts`    | data     | what can go wrong, as values                             |
-| `packages/core/src/api.ts`       | data     | what goes over HTTP                                      |
-| `packages/core/src/ports.ts`     | data     | what programs with promises give the engine              |
-| `packages/core/src/events.ts`    | rules    | what an event does to an item                            |
-| `packages/core/src/view.ts`      | rules    | a conversation as a page shows it                        |
-| `packages/core/src/models.ts`    | rules    | the models and who runs them                             |
-| `packages/core/src/policy.ts`    | rules    | which tools run without a question                       |
-| `packages/core/src/handoff.ts`   | rules    | what the next harness is told                            |
-| `packages/core/src/results.ts`   | rules    | how a turn ended, in words                               |
-| `packages/core/src/promises.ts`  | runtime  | the engine for programs with promises                    |
-| `packages/core/src/index.ts`     | index    | what programs with promises import                       |
-| `packages/core/src/effect.ts`    | index    | what programs on Effect import                           |
-| `packages/core/src/pages.ts`     | index    | what pages import                                        |
-| `packages/core/src/`             | services | conversations, turns and sessions                        |
-| `packages/harnesses/src/`        | services | what one lab's program says, the gateway and the sandbox |
-| `packages/server/src/`           | services | the HTTP server around it                                |
-| `packages/client/src/`           | pages    | the client for browsers, and its hooks                   |
-| `examples/`                      | script   | programs that use this                                   |
-| `evals/`                         | script   | how much the next model still knows                      |
-| `scripts/`                       | script   | commands for who works on this                           |
+| Path                                            | Kind     | Holds                                                    |
+| ----------------------------------------------- | -------- | -------------------------------------------------------- |
+| `packages/core/src/contracts.ts`                | data     | the words that every part shares                         |
+| `packages/core/src/errors.ts`                   | data     | what can go wrong, as values                             |
+| `packages/core/src/api.ts`                      | data     | what goes over HTTP                                      |
+| `packages/core/src/ports.ts`                    | data     | what programs with promises give the engine              |
+| `packages/core/src/events.ts`                   | rules    | what an event does to an item                            |
+| `packages/core/src/view.ts`                     | rules    | a conversation as a page shows it                        |
+| `packages/core/src/models.ts`                   | rules    | the models and who runs them                             |
+| `packages/core/src/policy.ts`                   | rules    | which tools run without a question                       |
+| `packages/core/src/handoff.ts`                  | rules    | what the next harness is told                            |
+| `packages/core/src/results.ts`                  | rules    | how a turn ended, in words                               |
+| `packages/core/src/promises.ts`                 | runtime  | the engine for programs with promises                    |
+| `packages/core/src/index.ts`                    | index    | what programs with promises import                       |
+| `packages/core/src/effect.ts`                   | index    | what programs on Effect import                           |
+| `packages/core/src/pages.ts`                    | index    | what pages import                                        |
+| `packages/core/src/`                            | services | conversations, turns and sessions                        |
+| `packages/harnesses/src/errors.ts`              | data     | what can go wrong between us and a program               |
+| `packages/harnesses/src/promises.ts`            | runtime  | the harnesses for programs with promises                 |
+| `packages/harnesses/src/index.ts`               | index    | what programs with promises import                       |
+| `packages/harnesses/src/effect.ts`              | index    | what programs on Effect import                           |
+| `packages/harnesses/src/sandbox/worker.ts`      | start    | the program inside a sandbox                             |
+| `packages/harnesses/src/install-antigravity.ts` | script   | the command that fetches Google's program                |
+| `packages/harnesses/src/`                       | services | what one lab's program says, the gateway and the sandbox |
+| `packages/server/src/`                          | services | the HTTP server around it                                |
+| `packages/client/src/`                          | pages    | the client for browsers, and its hooks                   |
+| `examples/`                                     | script   | programs that use this                                   |
+| `evals/`                                        | script   | how much the next model still knows                      |
+| `scripts/`                                      | script   | commands for who works on this                           |
 
 | Kind     | What it is                                                                         | May import                      |
 | -------- | ---------------------------------------------------------------------------------- | ------------------------------- |
@@ -58,8 +64,9 @@ The browser tests use Google Chrome, or the browser that `CHROMIUM` names. `RAND
 | runtime  | the one bridge between promises and Effect, and the public functions with promises | everything                      |
 | index    | what a package shows to others: only export lines                                  | what it shows                   |
 | services | rights, transactions, jobs and calls to other systems                              | services, rules, data, settings |
-| pages    | what runs in a browser                                                             | pages, client, rules, data      |
+| start    | starts the program and puts all services together                                  | everything                      |
 | script   | tools for the people and agents who work here                                      | everything                      |
+| pages    | what runs in a browser                                                             | pages, client, rules, data      |
 
 <!-- /map -->
 

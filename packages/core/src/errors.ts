@@ -45,6 +45,18 @@ export type ErrorCode =
   | "missing_credential"
   | "upstream";
 
+export const STATUS = {
+  invalid: 400,
+  unauthorized: 401,
+  no_credits: 402,
+  forbidden: 403,
+  not_found: 404,
+  conflict: 409,
+  missing_credential: 424,
+  limit: 429,
+  upstream: 502,
+} as const satisfies Record<ErrorCode, number>;
+
 /** For code that gets the code of an error from elsewhere. */
 export const refusals = {
   ...{ invalid: Invalid, unauthorized: Unauthorized, no_credits: NoCredits, forbidden: Forbidden },

@@ -76,6 +76,36 @@
       "holds": "conversations, turns and sessions"
     },
     {
+      "path": "packages/harnesses/src/errors.ts",
+      "kind": "data",
+      "holds": "what can go wrong between us and a program"
+    },
+    {
+      "path": "packages/harnesses/src/promises.ts",
+      "kind": "runtime",
+      "holds": "the harnesses for programs with promises"
+    },
+    {
+      "path": "packages/harnesses/src/index.ts",
+      "kind": "index",
+      "holds": "what programs with promises import"
+    },
+    {
+      "path": "packages/harnesses/src/effect.ts",
+      "kind": "index",
+      "holds": "what programs on Effect import"
+    },
+    {
+      "path": "packages/harnesses/src/sandbox/worker.ts",
+      "kind": "start",
+      "holds": "the program inside a sandbox"
+    },
+    {
+      "path": "packages/harnesses/src/install-antigravity.ts",
+      "kind": "script",
+      "holds": "the command that fetches Google's program"
+    },
+    {
       "path": "packages/harnesses/src/",
       "kind": "services",
       "holds": "what one lab's program says, the gateway and the sandbox"
@@ -106,5 +136,24 @@
       "holds": "commands for who works on this"
     }
   ],
-  "old": ["packages/harnesses/src/", "packages/server/src/"]
+  "old": [
+    "packages/harnesses/src/agy-protocol.ts",
+    "packages/harnesses/src/agy.ts",
+    "packages/harnesses/src/antigravity-binary.ts",
+    "packages/harnesses/src/antigravity-protocol.ts",
+    "packages/harnesses/src/antigravity-reader.ts",
+    "packages/harnesses/src/antigravity.ts",
+    "packages/harnesses/src/claude.ts",
+    "packages/harnesses/src/codex-protocol.ts",
+    "packages/harnesses/src/codex-reader.ts",
+    "packages/harnesses/src/codex.ts",
+    "packages/harnesses/src/google.ts",
+    "packages/harnesses/src/json-rpc.ts",
+    "packages/harnesses/src/lines.ts",
+    "packages/harnesses/src/process.ts",
+    "packages/harnesses/src/registry.ts",
+    "packages/harnesses/src/wire.ts",
+    "packages/harnesses/src/sandbox/sandboxed.ts",
+    "packages/server/src/"
+  ]
 }

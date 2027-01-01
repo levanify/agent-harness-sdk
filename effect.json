@@ -296,6 +296,114 @@
             }
           },
           {
+            "include": ["packages/harnesses/src/index.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error"
+              }
+            }
+          },
+          {
+            "include": ["packages/harnesses/src/effect.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error"
+              }
+            }
+          },
+          {
+            "include": ["packages/harnesses/src/errors.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/harnesses/src/promises.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "strictEffectProvide": "off",
+                "extendsNativeError": "off"
+              },
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeServices",
+                "@effect/platform-bun/BunRuntime",
+                "@effect/platform-bun/BunServices"
+              ]
+            }
+          },
+          {
+            "include": ["packages/harnesses/src/sandbox/worker.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "strictEffectProvide": "off",
+                "schemaSync": "off"
+              },
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeServices",
+                "@effect/platform-bun/BunRuntime",
+                "@effect/platform-bun/BunServices"
+              ]
+            }
+          },
+          {
+            "include": ["packages/harnesses/src/install-antigravity.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "anyUnknownInErrorContext": "off",
+                "schemaClassMissingBrand": "off",
+                "unsafeEffectTypeAssertion": "off",
+                "effectTryWithoutCatch": "off",
+                "globalErrorInEffectCatch": "off",
+                "globalErrorInEffectFailure": "off",
+                "leakingRequirements": "off",
+                "preferUnsafeConstructor": "off",
+                "runEffectInsideEffect": "off",
+                "schemaSyncInEffect": "off",
+                "tryCatchInEffectGen": "off",
+                "unknownInEffectCatch": "off",
+                "abortControllerInEffect": "off",
+                "promiseAllInEffect": "off",
+                "promiseRaceInEffect": "off",
+                "missingConcurrencyOption": "off",
+                "effectFnOpportunity": "off",
+                "preferSchemaTaggedError": "off",
+                "processEnvInEffect": "off",
+                "globalConsoleInEffect": "off",
+                "globalTimersInEffect": "off",
+                "globalRandomInEffect": "off",
+                "globalDateInEffect": "off",
+                "cryptoRandomUUIDInEffect": "off",
+                "strictEffectProvide": "off",
+                "extendsNativeError": "off",
+                "asyncFunction": "off",
+                "newPromise": "off",
+                "cryptoRandomUUID": "off",
+                "globalConsole": "off",
+                "globalDate": "off",
+                "globalFetch": "off",
+                "globalRandom": "off",
+                "globalTimers": "off",
+                "processEnv": "off",
+                "schemaSync": "off"
+              },
+              "allowedUnstableApis": [
+                "effect/testing",
+                "@effect/vitest",
+                "@effect/platform-node",
+                "@effect/platform-bun",
+                "effect/reactivity",
+                "@effect/atom-react"
+              ]
+            }
+          },
+          {
             "include": [
               "**/test/**/*",
               "**/tests/**/*",
@@ -309,7 +417,23 @@
               "**/*.config.*",
               "**/generated/**/*",
               "**/vendor/**/*",
-              "packages/harnesses/src/**/*",
+              "packages/harnesses/src/agy-protocol.ts",
+              "packages/harnesses/src/agy.ts",
+              "packages/harnesses/src/antigravity-binary.ts",
+              "packages/harnesses/src/antigravity-protocol.ts",
+              "packages/harnesses/src/antigravity-reader.ts",
+              "packages/harnesses/src/antigravity.ts",
+              "packages/harnesses/src/claude.ts",
+              "packages/harnesses/src/codex-protocol.ts",
+              "packages/harnesses/src/codex-reader.ts",
+              "packages/harnesses/src/codex.ts",
+              "packages/harnesses/src/google.ts",
+              "packages/harnesses/src/json-rpc.ts",
+              "packages/harnesses/src/lines.ts",
+              "packages/harnesses/src/process.ts",
+              "packages/harnesses/src/registry.ts",
+              "packages/harnesses/src/wire.ts",
+              "packages/harnesses/src/sandbox/sandboxed.ts",
               "packages/server/src/**/*"
             ],
             "options": {

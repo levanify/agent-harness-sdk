@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { Harness, HarnessId } from "@levanify/harness-core";
+import { type Harness, type HarnessId, harnessFrom } from "@levanify/harness-core/effect";
 import { antigravityHarness } from "./antigravity.ts";
 import { defaultAntigravityBinary } from "./antigravity-binary.ts";
 import { claudeHarness } from "./claude.ts";
@@ -10,17 +10,17 @@ type Entry = { create(options: { isolated: boolean }): Harness; installed(): boo
 
 /** Every harness. The server and the sandbox read this, so a new one is added here and nowhere else. */
 export const harnesses: Record<HarnessId, Entry> = {
-  claude: { create: claudeHarness, installed: () => true },
-  codex: { create: codexHarness, installed: () => true },
+  claude: { create: () => harnessFrom(claudeHarness()), installed: () => true },
+  codex: { create: (options) => harnessFrom(codexHarness(options)), installed: () => true },
   // Google's licence does not let us bring the program along.
   antigravity: {
-    create: antigravityHarness,
+    create: (options) => harnessFrom(antigravityHarness(options)),
     installed: () => existsSync(defaultAntigravityBinary),
   },
 };
 
 /** What this machine can run. */
-export const localHarnesses = (): Harness[] =>
+export const harnessesHere = (): Harness[] =>
   Object.values(harnesses)
     .filter(({ installed }) => installed())
     .map(({ create }) => create({ isolated: false }));

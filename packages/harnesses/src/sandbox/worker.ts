@@ -1,55 +1,66 @@
-import { Answers, type HarnessSession, SessionLost } from "@levanify/harness-core";
-import { z } from "zod";
-import { RpcPeer } from "../json-rpc.ts";
+/** Runs inside the sandbox: one harness session, driven over stdin and stdout. */
+import { Answers, type HarnessSession, TurnStopped } from "@levanify/harness-core/effect";
+import { Effect, Exit, type Result, Schema, Scope } from "effect";
 import { harnesses } from "../registry.ts";
-import { of, serverAsks } from "./protocol.ts";
+import { makePeer } from "../rpc.ts";
+import { serverAsks } from "./protocol.ts";
 import { openTunnel } from "./tunnel.ts";
 
-/** Runs inside the sandbox: one harness session, driven over stdin and stdout. */
-const peer = new RpcPeer(process.stdin, process.stdout);
-const tunnel = await openTunnel(peer, process.stdout);
-const inside = (url: string) => tunnel.origin + new URL(url).pathname;
-let session: HarnessSession | undefined;
+const main = Effect.gen(function* () {
+  const peer = yield* makePeer(process.stdin, process.stdout);
+  const tunnel = yield* openTunnel(peer, process.stdout);
+  const inside = (url: string) => tunnel.origin + new URL(url).pathname;
+  /** Of the harness, which ends when the server says so, or when it is gone. */
+  const scope = yield* Scope.fork(yield* Effect.scope);
+  let session: HarnessSession | undefined;
 
-peer.onNotification = (method, params) => tunnel.receive(method, params);
-peer.onRequest = async (method, params) => {
-  const asked = serverAsks(method, params);
-  if (asked?.type === "start") {
-    const { harness, options } = asked.value;
-    const { access, mcpServers } = options;
-    try {
-      session = await harnesses[harness].create({ isolated: true }).start({
-        ...options,
+  const asked = <T, E>(method: string, params: object, shape: Schema.Codec<T, E>) =>
+    Effect.mapError(peer.call(method, params, shape), () => new TurnStopped());
+  const start = (wanted: Extract<Asked, { type: "start" }>["value"]) => {
+    const { access, mcpServers } = wanted.options;
+    return harnesses[wanted.harness]
+      .create({ isolated: true })
+      .start({
+        ...wanted.options,
         access: access.type === "api" ? { ...access, baseUrl: inside(access.baseUrl) } : access,
         mcpServers: mcpServers.map(({ name, url }) => ({ name, url: inside(url) })),
-      });
-      return { id: session.id };
-    } catch (error) {
-      if (error instanceof SessionLost) return { lost: true };
-      throw error;
-    }
-  }
-  if (!session) throw new Error("There is no session.");
-  switch (asked?.type) {
-    case "run":
-      return session.run(asked.value.prompt, {
-        start: (item) => peer.notify("item.started", { item }),
-        delta: (itemId, delta) => peer.notify("item.delta", { itemId, delta }),
-        complete: (item, status) => peer.notify("item.completed", { item, status }),
-        notice: (message) => peer.notify("notice", { message }),
-        approve: (call, reason) => peer.call("approve", { call, reason }, z.boolean()),
-        question: (questions) => peer.call("question", { questions }, of(Answers)),
-      });
-    case "interrupt":
-      return session.interrupt();
-    case "close":
-      return session.close();
-    case undefined:
-      throw new Error(`Unsupported: ${method}`);
-  }
-};
+      })
+      .pipe(
+        Scope.provide(scope),
+        Effect.map((started) => {
+          session = started;
+          return { id: started.id };
+        }),
+        Effect.catchTag("SessionLost", () => Effect.succeed({ lost: true })),
+      );
+  };
 
-// The server is gone, or is done with us.
-await peer.closed;
-await session?.close().catch(() => {});
-process.exit(0);
+  peer.onNotification = tunnel.receive;
+  peer.onRequest = (method, params) =>
+    Effect.flatMap(Effect.fromResult(serverAsks(method, params)), (wanted): Work => {
+      if (wanted?.type === "start") return start(wanted.value);
+      if (!wanted) return Effect.fail({ message: `Unsupported: ${method}` });
+      if (!session) return Effect.fail({ message: "There is no session." });
+      switch (wanted.type) {
+        case "run":
+          return session.run(wanted.value.prompt, {
+            start: (item) => peer.notify("item.started", { item }),
+            delta: (itemId, delta) => peer.notify("item.delta", { itemId, delta }),
+            complete: (item, status) => peer.notify("item.completed", { item, status }),
+            notice: (message) => peer.notify("notice", { message }),
+            approve: (call, reason) => asked("approve", { call, reason }, Schema.Boolean),
+            question: (questions) => asked("question", { questions }, Answers),
+          });
+        case "interrupt":
+          return session.interrupt;
+        case "close":
+          return Scope.close(scope, Exit.void);
+      }
+    });
+  // The server is gone, or is done with us.
+  yield* peer.closed;
+});
+type Asked = NonNullable<Result.Result.Success<ReturnType<typeof serverAsks>>>;
+type Work = Effect.Effect<unknown, { readonly message: string }>;
+
+Effect.runPromiseExit(Effect.scoped(main)).then(() => process.exit(0));
