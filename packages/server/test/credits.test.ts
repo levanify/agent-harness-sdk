@@ -77,6 +77,37 @@ describe("credits", () => {
     expect(second.told.at(-1)).toBe(0);
   });
 
+  it("gives back what was held when the server closes before the turn has begun", async () => {
+    const { acme } = await selling(() => completed);
+    let answer = () => {};
+    const held = new Promise<void>((done) => {
+      answer = done;
+    });
+    const settled: number[] = [];
+    let isAsked = false;
+    const credits: Billing = {
+      async reserve() {
+        isAsked = true;
+        await held;
+        return { id: "r", available: 1 };
+      },
+      async settle({ credits }) {
+        settled.push(credits);
+        return { available: 6 };
+      },
+    };
+    await restart({ people: { ...people, credits }, prices, sharedKeys: shared });
+    const client = server.as("mia");
+    const { id } = await client.createConversation({ organization: acme });
+    const sent = client.send(id, { model, text: "hi" }).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(isAsked).toBe(true));
+    const closing = server.engine.close();
+    answer();
+    await closing;
+    expect(await sent).toBeInstanceOf(Error);
+    await vi.waitFor(() => expect(settled).toEqual([0]));
+  });
+
   it("offers a model without a price only to those who have a key for it", async () => {
     const { turn } = await selling(() => completed, { prices: { turn: 5, models: {} } });
     await expect(turn()).rejects.toMatchObject({ code: "missing_credential" });

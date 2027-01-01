@@ -79,6 +79,25 @@ describe("people, organizations and agents", () => {
     await expect(stream).rejects.toMatchObject({ status: 404 });
   });
 
+  it("cuts off an agent that follows a conversation once it may not read any more", async () => {
+    const ada = people.person("ada");
+    let scopes: ("read" | "write")[] = ["read", "write"];
+    const agent: typeof people.agent = async (request) => ({
+      ...(await people.agent(request)),
+      scopes,
+    });
+    await restart({ people: { ...people, agent } });
+    const client = server.with(people.allow(ada.id, { organization: null, scopes }));
+    const { id } = await client.createConversation();
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    const stream = client.events(id).next();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    scopes = ["write"];
+    await vi.advanceTimersByTimeAsync(10_000);
+    vi.useRealTimers();
+    await expect(stream).rejects.toMatchObject({ status: 403 });
+  });
+
   it.each(["leaves the organization", "is removed"])(
     "ends a running turn when its person %s",
     async (how) => {
