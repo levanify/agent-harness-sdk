@@ -18,9 +18,10 @@ export function loginEnv(): Record<string, string> {
 
 /**
  * Ends the group when this server is gone, also when it was killed and could do nothing itself. It reads from a pipe
- * that only the server holds open, and gives the program the moment that it has to save its state.
+ * that only the server holds open, and gives the program the moment that it has to save its state. No `--` before the
+ * group: the shell of Debian refuses it.
  */
-const GUARD = "read -r _; sleep 1; kill -TERM -- -$1; sleep 1; kill -KILL -- -$1";
+const GUARD = "read -r _; sleep 1; kill -TERM -$1; sleep 1; kill -KILL -$1";
 const guards = new WeakMap<ChildProcess, ChildProcess>();
 
 /** In its own process group, so that commands it started end with it. */

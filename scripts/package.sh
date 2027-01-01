@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes the files of a release in ./files: the four packages, and the two that are not on npm and that the
+# Makes the files of a release in ./files: the four packages, and the three that are not on npm and that the
 # server needs. With a folder as argument it also installs them there and starts the server once.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,6 +22,7 @@ const use = (...names) => Object.fromEntries(names.map(([name, start]) => [name,
 const inside = use(
   ["@agent-access/client", "agent-access-client"],
   ["@agent-kit/database", "agent-kit-database"],
+  ["@agent-kit/product", "agent-kit-product"],
   ["@levanify/harness-core", "levanify-harness-core"],
   ["@levanify/harness-adapters", "levanify-harness-adapters"],
 );
