@@ -1,5 +1,5 @@
 /** The harness processes, at most one for each conversation. */
-import { Deferred, Effect, Equal, Hash, RcMap } from "effect";
+import { Deferred, Effect, Equal, Hash, RcMap, Scope } from "effect";
 import type { Conversation, Credential, Effort } from "./contracts.ts";
 import { Limit } from "./errors.ts";
 import { Folders, Gateway, type Harness, type HarnessSession, type McpServer } from "./parts.ts";
@@ -180,7 +180,12 @@ export const makeSessions = Effect.fnUntraced(function* ({ limits, busy }: Optio
         yield* close(wanted.conversation.id);
         yield* makeRoom;
       }
+      // Whoever is done with it does not wait for its end: what never ends must not hold up a turn.
+      const held = yield* Effect.acquireRelease(Scope.make(), (held, exit) =>
+        Effect.forkIn(Scope.close(held, exit), scope, { startImmediately: true }),
+      );
       const session: HarnessSession = yield* RcMap.get(running, setup).pipe(
+        Scope.provide(held),
         Effect.catchTag(
           "ExceededCapacityError",
           () => new Limit({ message: "All harness processes are busy. Try again shortly." }),

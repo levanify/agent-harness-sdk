@@ -7,7 +7,17 @@ import {
   memoryStore,
   type Store,
 } from "../src/index.ts";
-import { completed, echo, engineWith, fakeHarness, foldersThat, me, say, until } from "./fake.ts";
+import {
+  completed,
+  echo,
+  engineWith,
+  fakeHarness,
+  foldersThat,
+  logOf,
+  me,
+  say,
+  until,
+} from "./fake.ts";
 
 const claude = { model: "claude-opus-5-6" };
 const types = (events: HarnessEvent[]) => events.map(({ type }) => type);
@@ -392,6 +402,23 @@ describe("a process", () => {
     await engine.deleteConversation(id);
     expect(order).toEqual(["start", "ended", "start", "ended", "folder removed"]);
   });
+
+  it("can be stopped while it starts, though its harness never answers and hears of nothing", async () => {
+    const { harness } = echo();
+    let starts = 0;
+    const start: typeof harness.start = () => {
+      starts++;
+      return new Promise(() => {});
+    };
+    const { engine } = engineWith([{ ...harness, start }], { stopMs: 50 });
+    const { id } = await engine.createConversation(me);
+    await engine.send(id, { ...claude, text: "one" });
+    await expect.poll(() => starts).toBe(1);
+    await engine.interrupt(id);
+    await engine.idle(id);
+    expect((await logOf(engine, id)).at(-1)).toMatchObject({ result: { status: "interrupted" } });
+    await engine.close();
+  }, 2_000);
 
   it("can be stopped while it waits for the one before it to end", async () => {
     const { harness, log } = echo();
