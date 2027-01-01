@@ -1,6 +1,7 @@
 # v0.6.0 · Runs on Effect
 
 - **Stop** during the start of an agent's program ends that program too. Before, one that gave no answer went on running with its commands, even after the server had closed.
+- When the server is killed, the agents' programs and the commands that they started end within a few seconds. Before, such a command went on.
 
 **What breaks**
 
