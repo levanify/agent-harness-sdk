@@ -1,9 +1,10 @@
+import { Result } from "effect";
 import { Effort, HarnessId, type Model } from "./contracts.ts";
-import { HarnessError } from "./errors.ts";
+import { Invalid } from "./errors.ts";
 
-const all = Effort.options;
+const all = Effort.literals;
 
-/** Labs add models often, so `modelFor` also accepts ids that are not listed here. */
+/** Labs add models often, so `modelFor` also takes ids that are not listed here. */
 export const defaultModels: readonly Model[] = [
   { id: "claude-opus-5-6", label: "Claude Opus 5.6", harness: "claude", efforts: all },
   { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6", harness: "claude", efforts: all },
@@ -34,17 +35,16 @@ const families: Record<HarnessId, RegExp> = {
 };
 
 /** A model always runs in its own lab's harness. */
-export function modelFor(id: string, models: readonly Model[] = defaultModels): Model {
+export function modelNamed(
+  id: string,
+  models: readonly Model[] = defaultModels,
+): Result.Result<Model, Invalid> {
   const known = models.find((model) => model.id === id);
-  if (known) return known;
-  const harness = HarnessId.options.find((one) => families[one].test(id));
-  if (!harness) {
-    throw new HarnessError(
-      "invalid",
-      `No harness runs "${id}". Use a Claude, GPT or Gemini model id, or add it to \`models\`.`,
-    );
-  }
-  return { id, label: id, harness, efforts: all };
+  if (known) return Result.succeed(known);
+  const harness = HarnessId.literals.find((one) => families[one].test(id));
+  if (harness) return Result.succeed({ id, label: id, harness, efforts: all });
+  const message = `No harness runs "${id}". Use a Claude, GPT or Gemini model id, or add it to \`models\`.`;
+  return Result.fail(new Invalid({ message }));
 }
 
 /** The highest level the model supports that is not above the one asked for. */

@@ -4,7 +4,7 @@ import {
   emptyView,
   type Message,
   type View,
-} from "@levanify/harness-core";
+} from "@levanify/harness-core/pages";
 import { useCallback, useEffect, useState } from "react";
 import type { HarnessClient } from "./index.ts";
 

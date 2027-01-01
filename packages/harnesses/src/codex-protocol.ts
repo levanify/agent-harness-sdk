@@ -1,108 +1,116 @@
-import { z } from "zod";
-import { known, maybe } from "./wire.ts";
-
 /**
  * What we read of `codex app-server`, version 0.180. `codex app-server generate-ts --experimental`
  * writes all of it. Codex adds fields and messages often; here is only what the adapter uses.
  */
+import { type Result, Schema } from "effect";
+import { known, maybe } from "./shapes.ts";
 
-const Item = z.looseObject({ id: z.string(), type: z.string() });
-const Turn = z.object({
-  id: z.string(),
-  status: z.string(),
+/** With everything else that was said of it, for `threadItem`. */
+const Item = Schema.StructWithRest(Schema.Struct({ id: Schema.String, type: Schema.String }), [
+  Schema.Record(Schema.String, Schema.Unknown),
+]);
+const Turn = Schema.Struct({
+  id: Schema.String,
+  status: Schema.String,
   error: maybe(
-    z.object({
+    Schema.Struct({
       codexErrorInfo: maybe(
-        z.union([
-          z.string(),
-          z.record(z.string(), z.object({ httpStatusCode: maybe(z.number()) })),
+        Schema.Union([
+          Schema.String,
+          Schema.Record(Schema.String, Schema.Struct({ httpStatusCode: maybe(Schema.Finite) })),
         ]),
       ),
     }),
   ),
 });
-const Tokens = z.object({
-  inputTokens: z.number(),
-  cachedInputTokens: z.number(),
-  outputTokens: z.number(),
+const Tokens = Schema.Struct({
+  inputTokens: Schema.Finite,
+  cachedInputTokens: Schema.Finite,
+  outputTokens: Schema.Finite,
 });
 /** A sub-agent works in a thread of its own. */
-const threadId = z.string();
-const Delta = z.object({ threadId, itemId: z.string(), delta: z.string() });
+const threadId = Schema.String;
+const Delta = Schema.Struct({ threadId, itemId: Schema.String, delta: Schema.String });
 
-export type CodexTurn = z.infer<typeof Turn>;
-export type CodexItem = z.infer<typeof Item>;
+export type CodexTurn = typeof Turn.Type;
+export type CodexItem = typeof Item.Type;
 
 export const notification = known({
-  "turn/started": z.object({ threadId, turn: Turn }),
-  "turn/completed": z.object({ threadId, turn: Turn }),
-  "item/started": z.object({ threadId, item: Item }),
-  "item/completed": z.object({ threadId, item: Item }),
+  "turn/started": Schema.Struct({ threadId, turn: Turn }),
+  "turn/completed": Schema.Struct({ threadId, turn: Turn }),
+  "item/started": Schema.Struct({ threadId, item: Item }),
+  "item/completed": Schema.Struct({ threadId, item: Item }),
   "item/agentMessage/delta": Delta,
   "item/reasoning/summaryTextDelta": Delta,
-  "item/reasoning/summaryPartAdded": z.object({
+  "item/reasoning/summaryPartAdded": Schema.Struct({
     threadId,
-    itemId: z.string(),
-    summaryIndex: z.number(),
+    itemId: Schema.String,
+    summaryIndex: Schema.Finite,
   }),
   "item/commandExecution/outputDelta": Delta,
-  "thread/tokenUsage/updated": z.object({
+  "thread/tokenUsage/updated": Schema.Struct({
     threadId,
-    turnId: z.string(),
-    tokenUsage: z.object({ last: Tokens }),
+    turnId: Schema.String,
+    tokenUsage: Schema.Struct({ last: Tokens }),
   }),
-  "mcpServer/startupStatus/updated": z.object({ name: z.string(), status: z.string() }),
+  "mcpServer/startupStatus/updated": Schema.Struct({ name: Schema.String, status: Schema.String }),
 });
-export type Notification = NonNullable<ReturnType<typeof notification>>;
+export type Notification = NonNullable<Result.Result.Success<ReturnType<typeof notification>>>;
 
 export const threadItem = known({
-  agentMessage: z.object({ text: z.string() }),
-  reasoning: z.object({ summary: z.array(z.string()) }),
-  commandExecution: z.object({
-    command: z.string(),
-    cwd: z.string(),
-    status: z.string(),
-    aggregatedOutput: maybe(z.string()),
+  // One that only begins may have none yet.
+  agentMessage: Schema.Struct({ text: maybe(Schema.String) }),
+  reasoning: Schema.Struct({ summary: Schema.Array(Schema.String) }),
+  commandExecution: Schema.Struct({
+    command: Schema.String,
+    cwd: Schema.String,
+    status: Schema.String,
+    aggregatedOutput: maybe(Schema.String),
   }),
-  fileChange: z.object({ changes: z.unknown().optional(), status: z.string() }),
-  mcpToolCall: z.object({
-    server: z.string(),
-    tool: z.string(),
-    status: z.string(),
-    arguments: z.unknown().optional(),
-    result: maybe(z.object({ content: z.unknown().optional() })),
-    error: maybe(z.object({ message: z.string() })),
+  fileChange: Schema.Struct({ changes: Schema.optional(Schema.Unknown), status: Schema.String }),
+  mcpToolCall: Schema.Struct({
+    server: Schema.String,
+    tool: Schema.String,
+    status: Schema.String,
+    arguments: Schema.optional(Schema.Unknown),
+    result: maybe(Schema.Struct({ content: Schema.optional(Schema.Unknown) })),
+    error: maybe(Schema.Struct({ message: Schema.String })),
   }),
-  webSearch: z.object({ query: z.string() }),
+  webSearch: Schema.Struct({ query: Schema.String }),
 });
 
 export const request = known({
-  "item/commandExecution/requestApproval": z.object({
-    reason: maybe(z.string()),
-    command: maybe(z.string()),
-    cwd: maybe(z.string()),
+  "item/commandExecution/requestApproval": Schema.Struct({
+    reason: maybe(Schema.String),
+    command: maybe(Schema.String),
+    cwd: maybe(Schema.String),
   }),
-  "item/fileChange/requestApproval": z.object({ itemId: z.string(), reason: maybe(z.string()) }),
-  "mcpServer/elicitation/request": z.object({
-    serverName: z.string(),
+  "item/fileChange/requestApproval": Schema.Struct({
+    itemId: Schema.String,
+    reason: maybe(Schema.String),
+  }),
+  "mcpServer/elicitation/request": Schema.Struct({
+    serverName: Schema.String,
     _meta: maybe(
-      z.object({
-        codex_approval_kind: maybe(z.string()),
-        tool_name: maybe(z.string()),
-        tool_params: z.unknown().optional(),
+      Schema.Struct({
+        codex_approval_kind: maybe(Schema.String),
+        tool_name: maybe(Schema.String),
+        tool_params: Schema.optional(Schema.Unknown),
       }),
     ),
   }),
-  "item/tool/requestUserInput": z.object({
-    itemId: z.string(),
-    questions: z.array(
-      z.object({
-        id: z.string(),
-        question: z.string(),
-        options: maybe(z.array(z.object({ label: z.string(), description: z.string() }))),
+  "item/tool/requestUserInput": Schema.Struct({
+    itemId: Schema.String,
+    questions: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        question: Schema.String,
+        options: maybe(
+          Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.String })),
+        ),
       }),
     ),
   }),
 });
 
-export const Started = z.object({ thread: z.object({ id: z.string() }) });
+export const Started = Schema.Struct({ thread: Schema.Struct({ id: Schema.String }) });

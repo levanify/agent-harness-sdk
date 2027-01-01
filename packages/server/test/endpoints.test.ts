@@ -203,7 +203,12 @@ const examples: Record<string, Example> = {
     shows: async (answer) => {
       expect(answer.headers.get("content-type")).toContain("text/event-stream");
       const reader = answer.body?.getReader();
-      const first = new TextDecoder().decode((await reader?.read())?.value);
+      let first = "";
+      // What begins a stream can come by itself, without an event.
+      for (let part = await reader?.read(); part?.value; part = await reader?.read()) {
+        first += new TextDecoder().decode(part.value);
+        if (first.includes("data: ")) break;
+      }
       expect(first).toContain('"type":"turn.started"');
       expect(first).toContain("id: 1\n");
       await reader?.cancel();
@@ -427,7 +432,10 @@ it("works and tells Agent Access the same inside an app with a Hono of its own",
     pathToFileURL(join(copy, "dist/index.js")).href
   );
   expect(Other).not.toBe(Hono);
-  const host = new Other().route("/", server.app).get("*", (c) => c.text("a page of the app"));
+  const host = new Other()
+    // Our app was one of Hono once, and programs that took it in like this go on working.
+    .route("/", server.app as unknown as Hono)
+    .get("*", (c) => c.text("a page of the app"));
   const ada = people.person("ada");
   const asks = (headers: Record<string, string>) =>
     host.request(`${ORIGIN}/v1/conversations`, { headers });

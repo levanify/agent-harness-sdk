@@ -2,9 +2,12 @@ import { lookup } from "node:dns/promises";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { HarnessError } from "@levanify/harness-core";
+import { run } from "@levanify/harness-core/effect";
+import { Effect } from "effect";
 import * as fc from "fast-check";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { cases } from "../../core/test/fake.ts";
+import { makeGateway } from "../src/gateway.ts";
 import { type RunningGateway, startGateway } from "../src/index.ts";
 
 const seen: { url: string | undefined; headers: http.IncomingHttpHeaders }[] = [];
@@ -232,4 +235,33 @@ it("asks for a key that lasts minutes before every request, also for a private a
   ]);
   expect(seen).toHaveLength(before);
   await strict.close();
+});
+
+it("says and logs that there is no key, also when that comes with a code that nobody knows", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const pass = () => Promise.reject(new HarnessError("no_such_code" as "invalid", "not for a log"));
+  const { mcpServers } = await gateway.grant({ type: "login" }, [
+    { name: "office", url: `http://${host}/mcp`, pass },
+  ]);
+  const signal = AbortSignal.timeout(3_000);
+  const answer = await fetch(mcpServers[0]?.url ?? "", { signal }).finally(vi.restoreAllMocks);
+  expect(answer.status).toBe(502);
+  expect(await answer.text()).toContain("There is no key for");
+  // Where the log of a program is, also without an engine.
+  expect(log).not.toHaveBeenCalled();
+  expect(JSON.stringify(error.mock.calls)).toContain("A key could not be asked for.");
+});
+
+it("answers and logs when it fails in a way that nobody foresaw", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const office = { name: "office", url: `http://${host}/mcp`, pass: () => Effect.die("broken") };
+  const asked = Effect.gen(function* () {
+    const { mcpServers } = yield* (yield* makeGateway()).grant({ type: "login" }, [office]);
+    const signal = AbortSignal.timeout(3_000);
+    return yield* Effect.promise(() => fetch(mcpServers[0]?.url ?? "", { signal }));
+  });
+  const answer = await run(Effect.scoped(asked)).finally(vi.restoreAllMocks);
+  expect(answer.status).toBe(502);
+  expect(JSON.stringify(error.mock.calls)).toContain("broken");
 });

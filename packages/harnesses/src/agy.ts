@@ -1,223 +1,140 @@
+/** Antigravity through its command line program. */
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { newId } from "@agent-kit/product/effect";
 import {
   type Harness,
   type HarnessSession,
-  type Prompt,
   SessionLost,
   type SessionOptions,
-  type ToolCall,
-  type ToolItem,
   type TurnContext,
-  type TurnOutcome,
-  type Usage,
-} from "@levanify/harness-core";
+} from "@levanify/harness-core/effect";
+import { Effect, Result, Schema } from "effect";
 import {
   type Asked,
   Ended,
   type Field,
   request,
   Started,
-  ThroughOne,
-  type Tokens,
-  type ToolCall as Told,
-  type ToolUpdate,
-  type Update,
-  Updated,
   update,
+  updated,
 } from "./agy-protocol.ts";
-import { failureFrom, tooLong, toolsOf } from "./google.ts";
-import { RpcError, RpcPeer } from "./json-rpc.ts";
-import { baseEnv, endGroup, loginEnv, spawnGroup } from "./process.ts";
-import { client, crashed, noServer } from "./wire.ts";
+import { AgyReader } from "./agy-reader.ts";
+import { ProgramEnded } from "./errors.ts";
+import { failureFrom, toolsOf } from "./google.ts";
+import { broken, notStarted, startProgram } from "./programs.ts";
+import { peerOf } from "./rpc.ts";
+import { baseEnv, loginEnv } from "./settings.ts";
+import { client, crashed, noServer } from "./words.ts";
 
-/** What agy adds to a tool's own arguments, for its own screen. */
-const AGY_ARGUMENTS = new Set(["toolSummary", "toolAction"]);
+const write = (file: string, text: string) =>
+  Effect.tryPromise({
+    try: () => mkdir(dirname(file), { recursive: true }).then(() => writeFile(file, text)),
+    catch: broken,
+  });
 
-/**
- * Antigravity through its command line program, `agy acp`. It is the only way to use a Google login:
- * the program that `antigravityHarness` drives takes only keys. One person's login may serve that
- * person alone, and only through Google's own unchanged program, which is what this runs.
- */
-export function agyHarness(command = "agy"): Harness {
-  return {
-    id: "antigravity",
-    accepts: ["gemini", "login"],
-    start: (options) => AgySession.start(options, command),
-  };
-}
-
-class AgySession implements HarnessSession {
-  readonly id: string;
-  readonly #peer: RpcPeer;
-  readonly #child: ReturnType<typeof spawnGroup>;
-  readonly #options: SessionOptions;
-  #turn: { context: TurnContext; reader: AgyReader } | undefined;
-  /** Servers it could not reach. It does not try again until it is started again. */
-  readonly #missing: readonly string[];
-
-  static async start(options: SessionOptions, command: string): Promise<HarnessSession> {
-    const { access, workspace, instructions } = options;
-    const servers = options.mcpServers.map(({ name, url }) => ({ name, url }));
-    // Its own folder, so that the user's skills, servers and history stay out. The login is in the
-    // system's keychain and still works.
-    const folder = join(options.home, "agy");
-    const settings = join(folder, "antigravity-cli");
-    const agents = join(folder, "config", "agents");
-    await Promise.all([mkdir(settings, { recursive: true }), mkdir(agents, { recursive: true })]);
-    await writeFile(
-      join(settings, "settings.json"),
-      JSON.stringify(access.type === "api" ? { modelProvider: "gemini" } : {}),
-    );
-    // Every tool is marked to be offered as a tool of its own. Otherwise the model has one tool to
-    // call all others with, whose arguments nothing describes, and Gemini then leaves out large ones.
-    const missing: string[] = [];
-    const described = await Promise.all(
-      servers.map(async (server) => {
-        const names = await toolsOf(server.url);
-        if (!names) missing.push(server.name);
-        const eager = (names ?? []).map((name) => [name, { eager: true as const }]);
-        return { ...server, tools: Object.fromEntries(eager) };
+/** Its settings, its agent, and which servers do not answer. */
+const prepare = Effect.fnUntraced(function* (options: SessionOptions, folder: string) {
+  const settings = options.access.type === "api" ? { modelProvider: "gemini" } : {};
+  yield* write(join(folder, "antigravity-cli", "settings.json"), JSON.stringify(settings));
+  // Every tool is marked to be offered as a tool of its own. Otherwise the model has one tool to call all others with,
+  // whose arguments nothing describes, and Gemini then leaves out large ones.
+  const missing: string[] = [];
+  const described = yield* Effect.forEach(
+    options.mcpServers,
+    ({ name, url }) =>
+      Effect.map(toolsOf(url), (names) => {
+        if (!names) missing.push(name);
+        const eager = (names ?? []).map((one) => [one, { eager: true as const }]);
+        return { name, url, tools: Object.fromEntries(eager) };
       }),
-    );
-    // Rules in its settings do not keep it from its shell; an agent with a list of tools does. It
-    // must have `read_file` for what it writes down itself. The rest needs permission, refused below.
-    const restricted = options.tools === "mcp";
-    await writeFile(join(agents, "chat.md"), agentFile(described));
+    { concurrency: "unbounded" },
+  );
+  yield* write(join(folder, "config", "agents", "chat.md"), agentFile(described));
+  return missing;
+});
 
-    const child = spawnGroup(
-      command,
-      ["acp", `--gemini-dir=${folder}`, ...(restricted ? ["--agent", "chat"] : [])],
-      workspace,
-      access.type === "login"
-        ? loginEnv()
-        : {
-            ...baseEnv(options.home),
-            GEMINI_API_KEY: "gateway",
-            GOOGLE_GEMINI_BASE_URL: access.baseUrl,
-          },
-    );
-    child.stderr.resume();
-    const absent = new Promise<never>((_, reject) => {
-      child.once("error", () =>
-        reject(new Error("Antigravity's `agy` is not installed. Install it and sign in once.")),
-      );
-    });
-    const peer = new RpcPeer(child.stdout, child.stdin);
-    const open = async () => {
-      await peer.call("initialize", {
-        protocolVersion: 1,
+const start = Effect.fnUntraced(function* (options: SessionOptions, command: string) {
+  const { access, home, instructions, mcpServers, resume, tools, workspace } = options;
+  // Its own folder, so that the user's skills, servers and history stay out. The login is in the system's keychain and
+  // still works.
+  const folder = join(home, "agy");
+  const missing = yield* prepare(options, folder);
+  const env =
+    access.type === "login"
+      ? yield* loginEnv
+      : {
+          ...(yield* baseEnv(home)),
+          ...{ GEMINI_API_KEY: "gateway", GOOGLE_GEMINI_BASE_URL: access.baseUrl },
+        };
+  // Rules in its settings do not keep it from its shell; an agent with a list of tools does. It must have `read_file`
+  // for what it writes down itself. The rest needs permission, refused below.
+  const args = ["acp", `--gemini-dir=${folder}`, ...(tools === "mcp" ? ["--agent", "chat"] : [])];
+  const program = yield* startProgram({ command, args, cwd: workspace, env });
+  const peer = yield* peerOf(program);
+
+  const open = Effect.gen(function* () {
+    yield* peer.call(
+      "initialize",
+      {
+        ...{ protocolVersion: 1, clientInfo: client },
         clientCapabilities: { elicitation: { form: {} } },
-        clientInfo: client,
-      });
-      const session = {
-        cwd: workspace,
-        mcpServers: servers.map((one) => ({ type: "http", headers: [], ...one })),
-        ...(instructions && {
-          _meta: { antigravity: { systemPrompt: { append: instructions } } },
-        }),
-      };
-      const { resume } = options;
-      const sessionId = resume ?? (await peer.call("session/new", session, Started)).sessionId;
-      if (resume) {
-        await peer.call("session/resume", { ...session, sessionId }).catch((error: unknown) => {
-          // It has several errors for a session it cannot read. A new one works in every case.
-          throw error instanceof RpcError ? new SessionLost() : error;
-        });
-      }
-      const set = (configId: string, value: string) =>
-        peer.call("session/set_config_option", { sessionId, configId, value });
-      await set("model", options.model);
-      if (options.effort) await set("thought_level", options.effort);
-      return sessionId;
+      },
+      Schema.Unknown,
+    );
+    const session = {
+      cwd: workspace,
+      mcpServers: mcpServers.map(({ name, url }) => ({ type: "http", headers: [], name, url })),
+      ...(instructions && { _meta: { antigravity: { systemPrompt: { append: instructions } } } }),
     };
-    try {
-      return new AgySession(await Promise.race([open(), absent]), peer, child, options, missing);
-    } catch (error) {
-      await endGroup(child);
-      throw error;
-    }
-  }
+    if (resume)
+      yield* peer.call("session/resume", { ...session, sessionId: resume }, Schema.Unknown).pipe(
+        // It has several errors for a session it cannot read. A new one works in every case.
+        Effect.catchTag("ProgramRefused", () => new SessionLost()),
+      );
+    const sessionId = resume ?? (yield* peer.call("session/new", session, Started)).sessionId;
+    const set = (configId: string, value: string) =>
+      peer.call("session/set_config_option", { sessionId, configId, value }, Schema.Unknown);
+    yield* set("model", options.model);
+    if (options.effort) yield* set("thought_level", options.effort);
+    return sessionId;
+  });
+  const absent = Effect.mapError(
+    program.absent,
+    () =>
+      new ProgramEnded({
+        message: "Antigravity's `agy` is not installed. Install it and sign in once.",
+      }),
+  );
+  const id = yield* Effect.raceFirst(open, absent);
 
-  private constructor(
-    id: string,
-    peer: RpcPeer,
-    child: ReturnType<typeof spawnGroup>,
-    options: SessionOptions,
-    missing: string[],
-  ) {
-    this.#missing = missing;
-    this.id = id;
-    this.#peer = peer;
-    this.#child = child;
-    this.#options = options;
-    peer.onNotification = (method, params) => {
-      if (method !== "session/update") return;
-      const { sessionUpdate, ...value } = Updated.parse(params).update;
-      const news = update(sessionUpdate, value);
-      if (news) this.#turn?.reader.read(news);
-    };
-    peer.onRequest = async (method, params) => {
-      const asked = request(method, params);
-      switch (asked?.type) {
-        case "session/request_permission":
-          return this.#decide(asked.value);
-        case "elicitation/create":
-          return this.#question(asked.value.requestedSchema?.properties ?? {});
-        case undefined:
-          throw new Error(`Unsupported: ${method}`);
-      }
-    };
-  }
+  let turn: { context: TurnContext; reader: AgyReader } | undefined;
+  peer.onNotification = (method, params) =>
+    method === "session/update"
+      ? Result.gen(function* () {
+          const { sessionUpdate, ...value } = (yield* updated(params)).update;
+          const news = yield* update(sessionUpdate, value);
+          if (news) turn?.reader.read(news);
+        })
+      : Result.void;
 
-  async run({ text, images }: Prompt, context: TurnContext): Promise<TurnOutcome> {
-    const names = this.#options.mcpServers.map(({ name }) => name);
-    const reader = new AgyReader(context, names);
-    this.#turn = { context, reader };
-    for (const name of this.#missing) context.notice(noServer(name));
-    try {
-      const params = {
-        sessionId: this.id,
-        prompt: [
-          ...images.map(({ mediaType, data }) => ({ type: "image", mimeType: mediaType, data })),
-          ...(text ? [{ type: "text", text }] : []),
-        ],
-      };
-      const { stopReason, usage } = await this.#peer.call("session/prompt", params, Ended);
-      return reader.end(stopReason, usage);
-    } catch (error) {
-      if (error instanceof RpcError) return { result: failureFrom(error.message), usage: null };
-      return crashed("Antigravity");
-    } finally {
-      this.#turn = undefined;
-    }
-  }
-
-  async interrupt(): Promise<void> {
-    this.#peer.notify("session/cancel", { sessionId: this.id });
-  }
-
-  close(): Promise<void> {
-    return endGroup(this.#child);
-  }
-
-  async #decide({ toolCall, options }: Permission): Promise<object> {
-    const turn = this.#turn;
-    if (!turn) return { outcome: { outcome: "cancelled" } };
-    const call = turn.reader.callFrom(toolCall);
-    let allowed: boolean | undefined = false;
-    if (call.kind === "mcp" || this.#options.tools === "workspace")
-      allowed = await turn.context.approve(call).catch(() => undefined);
-    if (allowed === undefined) return { outcome: { outcome: "cancelled" } };
-    if (!allowed) turn.reader.declined(toolCall.toolCallId);
+  const cancelled = { outcome: { outcome: "cancelled" } };
+  const decide = Effect.fnUntraced(function* ({ toolCall, options: choices }: Permission) {
+    if (!turn) return cancelled;
+    const { context, reader } = turn;
+    const call = reader.callFrom(toolCall);
+    const allowed =
+      call.kind === "mcp" || tools === "workspace"
+        ? yield* Effect.catchTag(context.approve(call), "TurnStopped", () => Effect.undefined)
+        : false;
+    if (allowed === undefined) return cancelled;
+    if (!allowed) reader.declined(toolCall.toolCallId);
     const wanted = allowed ? "allow_once" : "reject_once";
-    const option = options.find(({ kind }) => kind === wanted);
-    if (!option) return { outcome: { outcome: "cancelled" } };
-    return { outcome: { outcome: "selected", optionId: option.optionId } };
-  }
-
+    const option = choices.find(({ kind }) => kind === wanted);
+    return option ? { outcome: { outcome: "selected", optionId: option.optionId } } : cancelled;
+  });
   /** Each question is a field of a form, with a second field for an answer of one's own. */
-  async #question(fields: Record<string, Field>): Promise<object> {
+  const ask = Effect.fnUntraced(function* (fields: Record<string, Field>) {
     const asked = Object.entries(fields)
       .filter(([id]) => !id.endsWith("_other"))
       .map(([id, field]) => ({ id, field, choices: choicesOf(field) }));
@@ -227,7 +144,13 @@ class AgySession implements HarnessSession {
       multiple: field.type === "array",
       options: choices.map(({ label }) => ({ label })),
     }));
-    const answers = await this.#turn?.context.question(questions).catch(() => undefined);
+    const answers =
+      turn &&
+      (yield* Effect.catchTag(
+        turn.context.question(questions),
+        "TurnStopped",
+        () => Effect.undefined,
+      ));
     if (!answers) return { action: "cancel" };
     const content: Record<string, string | string[]> = {};
     for (const { id, field, choices } of asked) {
@@ -239,8 +162,63 @@ class AgySession implements HarnessSession {
       if (own.length > 0) content[choices.length > 0 ? `${id}_other` : id] = own.join(", ");
     }
     return { action: "accept", content };
-  }
-}
+  });
+  peer.onRequest = (method, params) =>
+    Effect.gen(function* () {
+      const asked = yield* Effect.fromResult(request(method, params));
+      switch (asked?.type) {
+        case "session/request_permission":
+          return yield* decide(asked.value);
+        case "elicitation/create":
+          return yield* ask(asked.value.requestedSchema?.properties ?? {});
+        case undefined:
+          return yield* Effect.fail({ message: `Unsupported: ${method}` });
+      }
+    });
+
+  const names = mcpServers.map(({ name }) => name);
+  return {
+    id,
+    run: ({ text, images }, context) =>
+      Effect.gen(function* () {
+        const reader = new AgyReader(context, names, yield* newId);
+        turn = { context, reader };
+        // It does not try again until it is started again.
+        for (const name of missing) context.notice(noServer(name));
+        const prompt = [
+          ...images.map(({ mediaType, data }) => ({ type: "image", mimeType: mediaType, data })),
+          ...(text ? [{ type: "text", text }] : []),
+        ];
+        const params = { sessionId: id, prompt };
+        const { stopReason, usage } = yield* peer.call("session/prompt", params, Ended);
+        return reader.end(stopReason, usage);
+      }).pipe(
+        Effect.catchTags({
+          ProgramRefused: ({ message }) =>
+            Effect.succeed({ result: failureFrom(message), usage: null }),
+          ProgramEnded: () => Effect.succeed(crashed("Antigravity")),
+          Unexpected: () => Effect.succeed(crashed("Antigravity")),
+        }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            turn = undefined;
+          }),
+        ),
+      ),
+    interrupt: Effect.sync(() => peer.notify("session/cancel", { sessionId: id })),
+  } satisfies HarnessSession;
+});
+
+/**
+ * Antigravity through `agy acp`. It is the only way to use a Google login: the program that `antigravity.ts` drives
+ * takes only keys. One person's login may serve that person alone, and only through Google's own unchanged program,
+ * which is what this runs.
+ */
+export const makeAgy = (command = "agy"): Harness => ({
+  id: "antigravity",
+  accepts: ["gemini", "login"],
+  start: (options) => Effect.mapError(start(options, command), notStarted),
+});
 
 type Permission = Extract<Asked, { type: "session/request_permission" }>["value"];
 
@@ -249,136 +227,6 @@ const choicesOf = ({ oneOf, items }: Field) =>
     label: title ?? value,
     value,
   }));
-
-/** Where it keeps the descriptions of MCP tools, inside the folder that we give it. */
-const OWN_NOTES = "/agy/antigravity-cli/mcp/";
-
-/** Translates one turn. */
-class AgyReader {
-  readonly #context: TurnContext;
-  readonly #servers: readonly string[];
-  readonly #tools = new Map<string, ToolItem>();
-  readonly #declined = new Set<string>();
-  #open: { type: "message" | "reasoning"; id: string; text: string } | undefined;
-  #error: string | undefined;
-
-  constructor(context: TurnContext, servers: readonly string[]) {
-    this.#context = context;
-    this.#servers = servers;
-  }
-
-  read({ type, value }: Update): void {
-    switch (type) {
-      case "agent_message_chunk":
-        this.#text("message", value.content?.text);
-        break;
-      case "agent_thought_chunk":
-        this.#text("reasoning", value.content?.text);
-        break;
-      case "tool_call":
-      case "tool_call_update":
-        this.#tool(value);
-        break;
-    }
-  }
-
-  declined(callId: string): void {
-    this.#declined.add(callId);
-  }
-
-  end(stopReason: string, usage: Tokens | undefined): TurnOutcome {
-    this.#close();
-    if (stopReason === "cancelled") return { result: { status: "interrupted" }, usage: null };
-    if (this.#error) return { result: failureFrom(this.#error), usage: null };
-    if (stopReason !== "end_turn") return { result: tooLong("Antigravity"), usage: usageOf(usage) };
-    return { result: { status: "completed" }, usage: usageOf(usage) };
-  }
-
-  /** MCP tools come under their own name, or as arguments of one tool that calls them. */
-  callFrom({ name, rawInput = {} }: Told): ToolCall {
-    const through = name === "call_mcp_tool" ? ThroughOne.safeParse(rawInput).data : undefined;
-    if (through) {
-      const { ServerName: server, ToolName, Arguments: input } = through;
-      return { kind: "mcp", name: ToolName, server, input };
-    }
-    const input = Object.fromEntries(
-      Object.entries(rawInput).filter(([key]) => !AGY_ARGUMENTS.has(key)),
-    );
-    const server = this.#servers
-      .filter((one) => name.startsWith(`mcp_${one}_`))
-      .sort((a, b) => b.length - a.length)[0];
-    if (server) return { kind: "mcp", name: name.slice(`mcp_${server}_`.length), server, input };
-    return { kind: kinds[name] ?? "other", name, input };
-  }
-
-  #tool(update: ToolUpdate): void {
-    this.#close();
-    const { toolCallId: id, status, rawOutput, content, rawInput } = update;
-    let item = this.#tools.get(id);
-    if (!item) {
-      item = { type: "tool", id, ...this.callFrom(update) };
-      // It looks up how to call an MCP tool in files that it wrote itself. Nobody asked for that.
-      if (item.name === "read_file" && String(rawInput?.Path).includes(OWN_NOTES)) return;
-      this.#tools.set(id, item);
-      this.#context.start(item);
-    }
-    if (status !== "completed" && status !== "failed") return;
-    const [told, exitCode] =
-      typeof rawOutput === "object" ? [rawOutput.output, rawOutput.exit_code] : [rawOutput];
-    const output = told ?? content?.[0]?.content?.text;
-    const failed = status === "failed" || Boolean(exitCode);
-    this.#context.complete(
-      { ...item, ...(output && { output }) },
-      this.#declined.has(id) ? "declined" : failed ? "failed" : "completed",
-    );
-  }
-
-  #text(type: "message" | "reasoning", delta: string | undefined): void {
-    if (!delta) return;
-    // It reports an error of the model as a message from the model.
-    if (type === "message" && /^\s*⚠ .*error/.test(delta)) {
-      this.#error = delta;
-      return;
-    }
-    if (this.#open?.type !== type) {
-      this.#close();
-      this.#open = { type, id: crypto.randomUUID(), text: "" };
-      this.#context.start(itemFrom(this.#open));
-    }
-    this.#open.text += delta;
-    this.#context.delta(this.#open.id, delta);
-  }
-
-  #close(): void {
-    if (this.#open) this.#context.complete(itemFrom(this.#open), "completed");
-    this.#open = undefined;
-  }
-}
-
-const itemFrom = ({
-  type,
-  id,
-  text,
-}: {
-  type: "message" | "reasoning";
-  id: string;
-  text: string;
-}) => (type === "message" ? { type, id, role: "assistant" as const, text } : { type, id, text });
-
-const kinds: Record<string, ToolCall["kind"]> = {
-  run_command: "command",
-  write_file: "edit",
-  edit_file: "edit",
-};
-
-const usageOf = (usage: Tokens | undefined): Usage | null =>
-  usage
-    ? {
-        inputTokens: usage.inputTokens + usage.cachedReadTokens,
-        cachedInputTokens: usage.cachedReadTokens,
-        outputTokens: usage.outputTokens,
-      }
-    : null;
 
 type Described = { name: string; url: string; tools: Record<string, { eager: true }> };
 

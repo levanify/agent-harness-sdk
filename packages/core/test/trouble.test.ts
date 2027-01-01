@@ -7,7 +7,17 @@ import {
   memoryStore,
   type Store,
 } from "../src/index.ts";
-import { completed, echo, engineWith, fakeHarness, foldersThat, me, say, until } from "./fake.ts";
+import {
+  completed,
+  echo,
+  engineWith,
+  fakeHarness,
+  foldersThat,
+  logOf,
+  me,
+  say,
+  until,
+} from "./fake.ts";
 
 const claude = { model: "claude-opus-5-6" };
 const types = (events: HarnessEvent[]) => events.map(({ type }) => type);
@@ -92,7 +102,7 @@ describe("when things go wrong at a bad moment", () => {
 });
 
 describe("somebody who may not go on", () => {
-  beforeEach(() => void vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }));
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
   afterEach(() => void vi.useRealTimers());
 
   /** A turn that asks for something and would wait for ever. */
@@ -393,6 +403,23 @@ describe("a process", () => {
     expect(order).toEqual(["start", "ended", "start", "ended", "folder removed"]);
   });
 
+  it("can be stopped while it starts, though its harness never answers and hears of nothing", async () => {
+    const { harness } = echo();
+    let starts = 0;
+    const start: typeof harness.start = () => {
+      starts++;
+      return new Promise(() => {});
+    };
+    const { engine } = engineWith([{ ...harness, start }], { stopMs: 50 });
+    const { id } = await engine.createConversation(me);
+    await engine.send(id, { ...claude, text: "one" });
+    await expect.poll(() => starts).toBe(1);
+    await engine.interrupt(id);
+    await engine.idle(id);
+    expect((await logOf(engine, id)).at(-1)).toMatchObject({ result: { status: "interrupted" } });
+    await engine.close();
+  }, 2_000);
+
   it("can be stopped while it waits for the one before it to end", async () => {
     const { harness, log } = echo();
     const start: typeof harness.start = async (options) => ({
@@ -441,4 +468,23 @@ describe("a process", () => {
     // At most the events of the turn itself, however long the conversation is.
     expect(Math.max(...reads)).toBeLessThan(5);
   });
+});
+
+it("writes what kind of failure it was to the log, and not what somebody wrote", async () => {
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const { harness } = fakeHarness("claude", async (prompt) => {
+      throw new TypeError(`Cannot read: ${prompt}`, { cause: new RangeError(prompt) });
+    });
+    const { engine } = engineWith([harness]);
+    const { id } = await engine.createConversation(me);
+    await engine.send(id, { model: "claude-opus-5-6", text: "my private words" });
+    await engine.idle(id);
+    const log = said.mock.calls.flat().join("\n");
+    expect(log).toContain(id);
+    expect(log).toMatch(/TypeError.*RangeError/);
+    expect(log).not.toContain("private");
+  } finally {
+    said.mockRestore();
+  }
 });

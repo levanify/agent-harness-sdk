@@ -1,3 +1,27 @@
+# v0.6.0 · Runs on Effect
+
+- **Stop** during the start of an agent's program ends that program too. Before, one that gave no answer went on running with its commands, even after the server had closed.
+- When the server is killed, the agents' programs and the commands that they started end within a few seconds. Before, such a command went on.
+- Each package has an entry for programs on Effect 4, such as `@levanify/harness-client/effect`: failures are values with a type, events are a stream, and closing a scope ends what was started in it. The entries with promises keep their names and arguments.
+- `createHarnessClient` takes a `signal` that ends all its requests.
+
+**What breaks**
+
+- The exported shapes, such as `Message` and `ApiKey`, are no Zod schemas any more. They keep `parse`, `safeParse` and, for a list of words, `options`.
+- Who wrote a `Harness` of their own gets an `AbortSignal` as the second argument of `start`. It says that nobody waits for that start any more: end what was started.
+- `harness.app` is no app of Hono any more. `app.route("/", harness.app)` still works, but TypeScript wants `harness.app as unknown as Hono`. `harness.app.fetch(request)` works in every framework.
+- The packages need one more file, `agent-kit-product`. The README shows where to name it.
+- Who gives `createHarnessServer` a `database` of their own making needs one more method on it, `query`. One from `openDatabase` has it.
+- `@levanify/harness-client` no longer exports the types `Engine`, `EngineOptions`, `Limits`, `HarnessError` and `SessionLost`, which no page can use. Import them from `@levanify/harness-core`. The error of the client is still `HarnessClientError`.
+- An unknown path or method under `/v1` is answered with 404 also without signing in. Before, that was 401.
+- More answers say `cache-control: no-store`, also refusals and what is outside `/v1`. If you kept any of them in a cache, that ends.
+- The log says what kind of error ended a turn and in which conversation, no longer its message, which can hold words of the conversation.
+- A setting that is there and empty counts as not set. Before, most of them stopped the start. An empty `HOST` with an owner key opened the server to the whole network: it is now on this computer only. To open it, set `HOST=0.0.0.0`.
+- A server that closes answers for up to five seconds more. Who waits longer gets 503 with the code `stopped`, which says that it may have been saved. Before, the connection was cut.
+- Some refusals have other words: for `after` of a stream and the page of a list that are no such values, for an image that is not base64, and for a conversation whose name cannot be read. Go by `code` and the status; the words may change again.
+
+Routes, events, settings and stored data are the same as in v0.5.0. To upgrade, stop the server, copy its data folder, install the new version and start it again. Going back to v0.5.0 needs no change to the data.
+
 # v0.5.0 · Keeps its data in Postgres
 
 - Conversations, images and stored keys are in Postgres. Without a setting it is built into the server, so there is still nothing to install. `DATABASE_URL` uses a server of yours, `DATABASE_POOL` limits its connections.

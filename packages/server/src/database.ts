@@ -1,7 +1,7 @@
-import { type Database, FILES_STEP, openDatabase as open } from "@agent-kit/database";
+/** The tables, and where they come from. */
+import { type Bucket, Database, FILES_STEP, Files } from "@agent-kit/database/effect";
+import type { Redacted } from "effect";
 import { upgradeSqlite } from "./old-sqlite.ts";
-
-export { type Bucket, bucketFrom, type Database, openFiles } from "@agent-kit/database";
 
 /**
  * Each runs once, in order, and its place in the list is the version of the database. Never change one that
@@ -54,23 +54,26 @@ export const MIGRATIONS = [
   `,
 ];
 
-export type DatabaseSettings = {
+export type DatabaseSettings<Url = string> = {
   /** `postgres://...`, a folder for the one that is built in, `memory:`, or the SQLite file of version 0.4.1. */
-  url: string;
+  url: Url;
   /** Most connections to a server at once. */
   pool?: number | undefined;
   /** Fills a new database on a server from the SQLite file of version 0.4.1. */
   sqliteFile?: string | undefined;
 };
 
+/** What the database package is told, whether it is opened with promises or as a layer. */
+export const openingOf = <Url>({ url, pool, sqliteFile }: DatabaseSettings<Url>) => ({
+  ...{ url, pool, name: "harness", migrations: MIGRATIONS },
+  sqlite: {
+    file: sqliteFile,
+    upgrade: upgradeSqlite,
+    tables: ["conversations", "events", "bindings", "images", "files", "secrets"],
+  },
+});
 /** Where this server keeps everything but the files of harnesses. */
-export function openDatabase({ url, pool, sqliteFile }: DatabaseSettings): Promise<Database> {
-  return open({
-    ...{ url, pool, name: "harness", migrations: MIGRATIONS },
-    sqlite: {
-      file: sqliteFile,
-      upgrade: upgradeSqlite,
-      tables: ["conversations", "events", "bindings", "images", "files", "secrets"],
-    },
-  });
-}
+export const databaseLayer = (settings: DatabaseSettings<string | Redacted.Redacted>) =>
+  Database.layer(openingOf(settings));
+/** For the images in conversations. Without a bucket they are in the database. */
+export const filesLayer = (bucket?: Bucket) => Files.layer(bucket);

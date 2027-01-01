@@ -84,19 +84,37 @@ To run it inside your own Node server, use `createHarnessServer` from `@levanify
 ```json
 {
   "dependencies": {
-    "@agent-access/client": "file:files/agent-access-client-0.3.0.tgz",
-    "@levanify/harness-server": "file:files/levanify-harness-server-0.5.0.tgz",
-    "@levanify/harness-client": "file:files/levanify-harness-client-0.5.0.tgz"
+    "@agent-access/client": "file:files/agent-access-client-0.5.1.tgz",
+    "@levanify/harness-server": "file:files/levanify-harness-server-0.6.0.tgz",
+    "@levanify/harness-client": "file:files/levanify-harness-client-0.6.0.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@agent-access/client": "file:files/agent-access-client-0.3.0.tgz",
-      "@agent-kit/database": "file:files/agent-kit-database-0.1.0.tgz",
-      "@levanify/harness-core": "file:files/levanify-harness-core-0.5.0.tgz",
-      "@levanify/harness-adapters": "file:files/levanify-harness-adapters-0.5.0.tgz"
+      "@agent-access/client": "file:files/agent-access-client-0.5.1.tgz",
+      "@agent-kit/database": "file:files/agent-kit-database-0.2.0.tgz",
+      "@agent-kit/product": "file:files/agent-kit-product-0.2.2.tgz",
+      "@levanify/harness-core": "file:files/levanify-harness-core-0.6.0.tgz",
+      "@levanify/harness-adapters": "file:files/levanify-harness-adapters-0.6.0.tgz"
     }
   }
 }
+```
+
+Each package has a second entry for programs on [Effect](https://effect.website) 4, such as `@levanify/harness-client/effect`. There a failure is a value with a type, events are a `Stream`, and closing the scope ends whatever was started in it:
+
+```ts
+import { Harness } from "@levanify/harness-client/effect";
+import { Effect, Stream } from "effect";
+
+const talk = Effect.gen(function* () {
+  const harness = yield* Harness;
+  const { id } = yield* harness.createConversation();
+  yield* harness.send(id, { model: "claude-opus-5-6", text: "Plan three days in Kyoto." });
+  yield* harness.events(id).pipe(
+    Stream.takeUntil((event) => event.type === "turn.ended"),
+    Stream.runForEach((event) => Effect.log(event.type)),
+  );
+}).pipe(Effect.provide(Harness.layer({ baseUrl, token })));
 ```
 
 ## People, organizations and credits
@@ -104,7 +122,7 @@ To run it inside your own Node server, use `createHarnessServer` from `@levanify
 With [Agent Access](https://github.com/levanify/agent-access-sdk), people sign in there, once for all its products. [Set up Agent Access](#set-up-agent-access) has the steps.
 
 - A conversation belongs to one person, and works for one of their organizations or only for them. Nobody else can open it. When they leave the organization, it closes.
-- Agents and scripts can read and write conversations for whoever connected them. They cannot touch keys or connections, or delete a conversation.
+- Agents and scripts can read and write conversations for whoever connected them. They cannot touch keys or connections, or delete a conversation. One that may write can also answer approvals, with **Allow in this conversation** too, and can set a conversation to `approval: "auto"`, after which nobody is asked.
 - `HARNESS_PRICES` charges the organization's credits for the use of your shared keys. A user's own key costs none.
 
 ## Set up Agent Access
@@ -186,7 +204,7 @@ The [workbench](examples/workbench) is one app on all of them, with what the mod
 
 ![The workbench: Gemini made slides whose numbers are linked to a spreadsheet that Claude made](docs/images/workbench.jpg)
 
-Servers on a private network must be named in `HARNESS_TRUSTED_HOSTS`, for example `localhost:4100`. `trusted: true` runs a server's tools without asking. `connections` on a conversation limits it to some of them.
+Servers on a private network must be named in `HARNESS_TRUSTED_HOSTS`, for example `localhost:4100`. `trusted: true` runs a server's tools without asking. When you take that back, or change its headers, it counts from the next turn. `connections` on a conversation limits it to some of them.
 
 ## Shell and files
 
@@ -224,7 +242,7 @@ docker run --publish 4700:4700 --volume harness:/data --env-file .env agent-harn
 
 Set `ORIGIN` and who comes in: inside a container there is no owner key made for you. `GET /healthz` answers when it is ready.
 
-- **Run one copy.** Turns that are under way are in its memory, and a copy that starts ends the turns that another one left open. So stop the old one before you start the new one, also with a Postgres server. Give it 30 seconds to stop.
+- **Run one copy on a database.** Turns that are under way are in its memory, and a copy that starts ends the turns that another one left open, in the log only: the other one goes on with them. So in an update stop the old one before you start the new one, also with a Postgres server, and use no rolling update. Give it 30 seconds to stop.
 - `/data` has the built-in database, unless `DATABASE_URL` is set, and the folders in which harnesses work. When those folders are lost, conversations go on: the harness is told the conversation again. Files that a harness made in its workspace are gone.
 - Without a bucket, saving an image in the built-in database takes much memory for a moment. For many people use a Postgres server.
 - The image cannot start containers, so `HARNESS_SANDBOX=docker` does not work in it. Conversations there have the tools of products and connections, and no shell.
@@ -250,17 +268,17 @@ The built-in database is for one process at a time. A second server on the same 
 
 ## What is tested and what is not
 
-|                                                                      |                                                                                                                                                                                                                                                                                                                                                    |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real Claude, Codex and Antigravity programs against a scripted model | 28 shared cases each: streaming, exact token counts, images, tools, file changes, approvals and refusals of each kind, questions, failed tools, slow and missing servers, a broken connection, rate limits, stopping at every point, resume, lost session, killed process, wrong key, no secrets left on disk. Three more for what only Codex does |
-| The same cases inside Docker                                         | Yes, plus tests of the isolation and of switching between all three. CI runs them for every change                                                                                                                                                                                                                                                 |
-| Real Office, Sites, Memory and Brain servers                         | Each harness wrote something in each, and all three found it. With real models: Claude and Gemini worked on the same files, site, memory and notes in the workbench. Since the four take their people from the workbench, only a short try with Claude, one call to each, and Office with a Postgres outside Docker                                |
-| **Real models**                                                      | **Claude and Gemini**, with logins: conversations, images, and switching between the two. Codex reached OpenAI but its plan had no quota left. Gemini with an API key uses another Google program, which has only met the scripted model. The adapter for the Gemini login (`agy`) was rewritten after its last real run, so try it first          |
-| Agent Access                                                         | A real one, in a browser: signing in, allowing Whiteboard for an organization, and the real Claude program with a scripted model drawing on a board, credits held and settled, and a person removed, who was out within a minute                                                                                                                   |
-| Amazon Bedrock                                                       | The requests look right against a stand-in. No call to AWS was made. Claude models only                                                                                                                                                                                                                                                            |
-| The server, its API and the client                                   | Every endpoint as every kind of caller, every method of the client, the program with its settings, and the example chat in a real browser. [catalogue.json](catalogue.json) names the tests of each                                                                                                                                                |
-| Load, several servers                                                | No. One copy of the server                                                                                                                                                                                                                                                                                                                         |
-| Windows                                                              | No. macOS on Apple silicon, and Linux in Docker                                                                                                                                                                                                                                                                                                    |
+|                                                                      |                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Real Claude, Codex and Antigravity programs against a scripted model | 29 shared cases each: streaming, exact token counts, images, tools, file changes, approvals and refusals of each kind, questions, failed tools, slow and missing servers, a broken connection, rate limits, stopping at every point, closing in a turn, resume, lost session, killed process, wrong key, no secrets left on disk. Three more for what only Codex does |
+| The same cases inside Docker                                         | Yes, plus tests of the isolation and of switching between all three. CI runs them for every change                                                                                                                                                                                                                                                                    |
+| Real Office, Sites, Memory and Brain servers                         | Each harness wrote something in each, and all three found it. With real models: Claude and Gemini worked on the same files, site, memory and notes in the workbench. Since the four take their people from the workbench, only a short try with Claude, one call to each, and Office with a Postgres outside Docker                                                   |
+| **Real models**                                                      | **Claude and Gemini**, with logins: conversations, images, and switching between the two. Codex reached OpenAI but its plan had no quota left. Gemini with an API key uses another Google program, which has only met the scripted model. The adapter for the Gemini login (`agy`) was rewritten after its last real run, so try it first                             |
+| Agent Access                                                         | A real one, in a browser: signing in, allowing Whiteboard for an organization, and the real Claude program with a scripted model drawing on a board, credits held and settled, and a person removed, who was out within a minute                                                                                                                                      |
+| Amazon Bedrock                                                       | The requests look right against a stand-in. No call to AWS was made. Claude models only                                                                                                                                                                                                                                                                               |
+| The server, its API and the client                                   | Every endpoint as every kind of caller, every method of the client, the program with its settings, and the example chat in a real browser. [catalogue.json](catalogue.json) names the tests of each                                                                                                                                                                   |
+| Load, several servers                                                | No. One copy of the server                                                                                                                                                                                                                                                                                                                                            |
+| Windows                                                              | No. macOS on Apple silicon, and Linux in Docker                                                                                                                                                                                                                                                                                                                       |
 
 So before you ship, try one real turn with tools on each key you plan to offer. `HARNESS_TEST_LIVE=claude-haiku-5-5,gemini-4-hydrogen pnpm vitest run live` does a small one on this machine's login. On a Mac, add `HARNESS_TEST_KEYCHAIN=1`: the programs may then ask for your keychain.
 

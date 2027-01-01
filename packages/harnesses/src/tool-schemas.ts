@@ -1,10 +1,13 @@
 import { Transform, type TransformCallback } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
+import { TooLong } from "./errors.ts";
+import { jsonIn } from "./shapes.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: any JSON an MCP server may send.
 type Json = any;
 
 const MAX_LIST = 32 * 1024 * 1024;
+const tooLong = () => new TooLong({ message: "The MCP server's answer is too long." });
 
 /**
  * Rewrites the tool lists in an MCP server's answers so that every harness can read them.
@@ -23,7 +26,7 @@ class WholeBody extends Transform {
   override _transform(chunk: Buffer, _: BufferEncoding, done: TransformCallback): void {
     this.#chunks.push(chunk);
     this.#size += chunk.length;
-    done(this.#size > MAX_LIST ? new Error("The MCP server's answer is too long.") : null);
+    done(this.#size > MAX_LIST ? tooLong() : null);
   }
   override _flush(done: TransformCallback): void {
     done(null, rewrite(Buffer.concat(this.#chunks).toString("utf8")));
@@ -37,7 +40,7 @@ class EventLines extends Transform {
     const lines = (this.#rest + this.#decoder.write(chunk)).split("\n");
     this.#rest = lines.pop() ?? "";
     for (const line of lines) this.push(`${this.#line(line)}\n`);
-    done(this.#rest.length > MAX_LIST ? new Error("The MCP server's answer is too long.") : null);
+    done(this.#rest.length > MAX_LIST ? tooLong() : null);
   }
   override _flush(done: TransformCallback): void {
     done(null, this.#line(this.#rest));
@@ -50,14 +53,11 @@ class EventLines extends Transform {
 
 function rewrite(text: string): string {
   if (!text.includes('"inputSchema"')) return text;
-  try {
-    const message = JSON.parse(text);
-    if (!Array.isArray(message.result?.tools)) return text;
-    for (const tool of message.result.tools) tool.inputSchema = singleTypes(tool.inputSchema);
-    return JSON.stringify(message);
-  } catch {
-    return text;
-  }
+  const message: Json = jsonIn(text);
+  if (!Array.isArray(message?.result?.tools)) return text;
+  for (const tool of message.result.tools)
+    if (tool) tool.inputSchema = singleTypes(tool.inputSchema);
+  return JSON.stringify(message);
 }
 
 /** Keywords whose value is data, or a map to plain lists, and not a schema. */

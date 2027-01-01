@@ -1,6 +1,8 @@
-import type { FailureCode, TurnResult } from "@levanify/harness-core";
+/** What both of Google's programs have in common. */
+import { type FailureCode, PartFailed, type TurnResult } from "@levanify/harness-core/effect";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { client } from "./wire.ts";
+import { Effect } from "effect";
+import { client } from "./words.ts";
 
 const badKey: [FailureCode, string] = ["auth", "Google did not accept the key or login."];
 const known: Record<string, [FailureCode, string]> = {
@@ -20,19 +22,26 @@ export function failureFrom(error: string, errorCode?: string): TurnResult {
   return { status: "failed", code: failure, message };
 }
 
+const timeout = 10_000;
+const ask = <A>(call: (signal: AbortSignal) => Promise<A>) =>
+  Effect.tryPromise({ try: call, catch: (cause) => new PartFailed({ part: "harness", cause }) });
 /** The names of a server's tools, or nothing when it does not answer. */
-export async function toolsOf(url: string): Promise<string[] | undefined> {
-  const asker = new Client(client);
-  try {
-    await asker.connect(new StreamableHTTPClientTransport(new URL(url)), { timeout: 10_000 });
-    const { tools } = await asker.listTools(undefined, { timeout: 10_000 });
-    return tools.map(({ name }) => name);
-  } catch {
-    return undefined;
-  } finally {
-    await asker.close();
-  }
-}
+export const toolsOf = (url: string): Effect.Effect<string[] | undefined> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => new Client(client)),
+    (asker) =>
+      ask((signal) =>
+        asker
+          .connect(new StreamableHTTPClientTransport(new URL(url)), { timeout, signal })
+          .then(() => asker.listTools(undefined, { timeout, signal })),
+      ),
+    (asker) => Effect.exit(ask(() => asker.close())),
+  ).pipe(
+    Effect.match({
+      onSuccess: ({ tools }) => tools.map(({ name }) => name),
+      onFailure: () => undefined,
+    }),
+  );
 
 export const tooLong = (harness: string): TurnResult => ({
   status: "failed",

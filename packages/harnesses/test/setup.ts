@@ -6,10 +6,12 @@ import {
   type Answer,
   type ConversationSettings,
   type Credential,
+  defaultModels,
   Engine,
   type Harness,
   type HarnessEvent,
   type HarnessId,
+  type HarnessSession,
   type Image,
   type LogEvent,
   type McpServer,
@@ -77,6 +79,16 @@ export async function setup(harnesses: Harness[], trustedHosts: string[] = []) {
       const { id } = await engine.createConversation(me, settings);
       connected.set(id, mcpServers);
       return id;
+    },
+    /** One session of a harness, without an engine around it. */
+    async session(harness: Harness): Promise<HarnessSession> {
+      const { access } = await gateway.grant(credentials(apiKey, model.url)[harness.id], []);
+      const folders = await localFolders(root).open("alone", harness.id);
+      const name = defaultModels.find((one) => one.harness === harness.id)?.id ?? "";
+      return harness.start({
+        ...{ ...folders, access, mcpServers: [], tools: "workspace", instructions: "" },
+        model: name,
+      });
     },
     /** As after a restart of the server: only the store and the files are left. */
     async restart() {

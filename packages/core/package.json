@@ -1,15 +1,18 @@
 {
   "name": "@levanify/harness-core",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Events, model routing, sessions and the engine that switches between native harnesses.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./effect": "./src/effect.ts",
+    "./pages": "./src/pages.ts"
   },
   "dependencies": {
-    "zod": "4.6.7"
+    "@agent-kit/product": "file:../../vendor/agent-kit-product-0.2.2.tgz",
+    "effect": "4.2.3"
   },
   "files": [
     "dist"
@@ -23,6 +26,14 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./effect": {
+        "types": "./dist/effect.d.ts",
+        "default": "./dist/effect.js"
+      },
+      "./pages": {
+        "types": "./dist/pages.d.ts",
+        "default": "./dist/pages.js"
       }
     }
   },

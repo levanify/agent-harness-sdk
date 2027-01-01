@@ -11,9 +11,18 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.12
         version: 2.6.12
+      '@effect/tsgo':
+        specifier: 0.81.1
+        version: 0.81.1
+      '@effect/vitest':
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      effect:
+        specifier: 4.2.3
+        version: 4.2.3
       fast-check:
         specifier: 5.0.1
         version: 5.0.1
@@ -52,8 +61,8 @@ importers:
         version: 4.0.1
     devDependencies:
       '@agent-access/client':
-        specifier: file:../../vendor/agent-access-client-0.3.0.tgz
-        version: file:vendor/agent-access-client-0.3.0.tgz
+        specifier: file:../../vendor/agent-access-client-0.5.1.tgz
+        version: file:vendor/agent-access-client-0.5.1.tgz(effect@4.2.3)
       '@levanify/harness-server':
         specifier: workspace:*
         version: link:../../packages/server
@@ -75,6 +84,9 @@ importers:
       '@levanify/harness-core':
         specifier: workspace:*
         version: link:../core
+      effect:
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@types/react':
         specifier: 19.3.4
@@ -88,12 +100,18 @@ importers:
 
   packages/core:
     dependencies:
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
+      '@agent-kit/product':
+        specifier: file:../../vendor/agent-kit-product-0.2.2.tgz
+        version: file:vendor/agent-kit-product-0.2.2.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)
+      effect:
+        specifier: 4.2.3
+        version: 4.2.3
 
   packages/harnesses:
     dependencies:
+      '@agent-kit/product':
+        specifier: file:../../vendor/agent-kit-product-0.2.2.tgz
+        version: file:vendor/agent-kit-product-0.2.2.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.357
         version: 0.3.357(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(zod@4.6.7)
@@ -106,48 +124,73 @@ importers:
       '@openai/codex':
         specifier: 0.180.0
         version: 0.180.0
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
+      effect:
+        specifier: 4.2.3
+        version: 4.2.3
 
   packages/server:
     dependencies:
       '@agent-access/client':
-        specifier: file:../../vendor/agent-access-client-0.3.0.tgz
-        version: file:vendor/agent-access-client-0.3.0.tgz
+        specifier: file:../../vendor/agent-access-client-0.5.1.tgz
+        version: file:vendor/agent-access-client-0.5.1.tgz(effect@4.2.3)
       '@agent-kit/database':
-        specifier: file:../../vendor/agent-kit-database-0.1.0.tgz
-        version: file:vendor/agent-kit-database-0.1.0.tgz
-      '@hono/node-server':
-        specifier: 2.1.13
-        version: 2.1.13(hono@5.0.5)
+        specifier: file:../../vendor/agent-kit-database-0.2.0.tgz
+        version: file:vendor/agent-kit-database-0.2.0.tgz(effect@4.2.3)
+      '@agent-kit/product':
+        specifier: file:../../vendor/agent-kit-product-0.2.2.tgz
+        version: file:vendor/agent-kit-product-0.2.2.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)
+      '@effect/platform-node':
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@levanify/harness-adapters':
         specifier: workspace:*
         version: link:../harnesses
       '@levanify/harness-core':
         specifier: workspace:*
         version: link:../core
-      hono:
-        specifier: 5.0.5
-        version: 5.0.5
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
+      effect:
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
+      '@hono/node-server':
+        specifier: 2.1.13
+        version: 2.1.13(hono@5.0.5)
       '@levanify/harness-client':
         specifier: workspace:*
         version: link:../client
+      hono:
+        specifier: 5.0.5
+        version: 5.0.5
 
 packages:
 
-  '@agent-access/client@file:vendor/agent-access-client-0.3.0.tgz':
-    resolution: {integrity: sha512-6XjXEjbD81FsNDtFKkz92wsDPwJPiGt06gP780Nq04aQSawNTZFv3eDr5hZnCiPa+uXY4W8KxIksemjxP8pmSw==, tarball: file:vendor/agent-access-client-0.3.0.tgz}
-    version: 0.3.0
+  '@agent-access/client@file:vendor/agent-access-client-0.5.1.tgz':
+    resolution: {integrity: sha512-GYnfqRytSTC576hV0v3GTaX+KG7tNdZGRUSWl3MVpIh7AKfv0dyJFl4Sq+q5T/m2VSkOCC86ZCDPrOC4Y9nO7Q==, tarball: file:vendor/agent-access-client-0.5.1.tgz}
+    version: 0.5.1
+    peerDependencies:
+      effect: 4.2.3
 
-  '@agent-kit/database@file:vendor/agent-kit-database-0.1.0.tgz':
-    resolution: {integrity: sha512-nbCiwYL4/wUT5zGPH00w1WvGPZgsBa+9wf8xEaWObVKL3POn+vdRHqgdX6I8eag3LezlsGpnIy/1FaMQ90GCZA==, tarball: file:vendor/agent-kit-database-0.1.0.tgz}
-    version: 0.1.0
+  '@agent-kit/database@file:vendor/agent-kit-database-0.2.0.tgz':
+    resolution: {integrity: sha512-eW5WquDyV5sr43Wf/ZKDB4E224QayW1o7qkfw5eQTgY3Y7vnXeTO99Kgf7CCE26/YK9EUq8/E8PuANBIK/L4Ew==, tarball: file:vendor/agent-kit-database-0.2.0.tgz}
+    version: 0.2.0
     engines: {node: '>=26'}
+    peerDependencies:
+      effect: 4.2.3
+    peerDependenciesMeta:
+      effect:
+        optional: true
+
+  '@agent-kit/product@file:vendor/agent-kit-product-0.2.2.tgz':
+    resolution: {integrity: sha512-se28hp0lCBocD8PnuSZeas5kn38mP7BNmj0MSgDnccQeLb+5Uo0AaRgPy9yDqCZKHDqrMSGvbyqzJnrrIrd0MQ==, tarball: file:vendor/agent-kit-product-0.2.2.tgz}
+    version: 0.2.2
+    peerDependencies:
+      '@effect/platform-node': 4.2.3
+      effect: 4.2.3
+    peerDependenciesMeta:
+      '@effect/platform-node':
+        optional: true
+      effect:
+        optional: true
 
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.357':
     resolution: {integrity: sha512-GUIau2PIdq1YilyprFHsCCdf+xNDhT7ECeo0IqLFrFgjAmL1Hh/rReQotO0nsJbWCZrzwJE88BE1pKdmnJDdyw==}
@@ -274,6 +317,64 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@effect/platform-node-shared@4.2.3':
+    resolution: {integrity: sha512-fjg+9pUEB6X5c7LkWFNfah+g538nZa7t5dYcVCI4e/DGUn+MhARSEjx49lTtRDKzYn1RtvPZg0PG0vHxF86c+g==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.2.3
+
+  '@effect/platform-node@4.2.3':
+    resolution: {integrity: sha512-mxcz+0JjZeK0NMuyRHO8LYeqAhq+F9OnoBxEWgNaDNIYPa3SxJPGFXIZXR9vQBtoVRkQj39zse/S89hPXxFafg==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.2.3
+      redis: '>=5.1.0 <7.0.0'
+
+  '@effect/tsgo-darwin-arm64@0.81.1':
+    resolution: {integrity: sha512-3//AmvDIvOy7wTF3/j2b7X+yTKbynkiZ/FT0CJ+YMtqRFbKtTzg0/y+yEeoy7xiho57+3j/U6ILJUCmf7wd/gw==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@effect/tsgo-darwin-x64@0.81.1':
+    resolution: {integrity: sha512-gaUgw+QcK51ZgeWiOPLzC+sgLgPA7JK1nX6GKEE60nSJnAsgcxv8DZT/CIj+dyRY6djPHsJLwdAxv18IFEHBDg==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@effect/tsgo-linux-arm64@0.81.1':
+    resolution: {integrity: sha512-mpJSmfJpQfm/NUCSdEtAbQLi0+lxeMQNDzvt+U9UY99LXHBR++ABmTh80/RiSgnSlXLiGq4I9znbmAMiS+OpIQ==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@effect/tsgo-linux-arm@0.81.1':
+    resolution: {integrity: sha512-S8ZUd5RnsghA9RJRTr8Po5+Vk9lea5oCnlCDLMiOCBt8QqOhbQU0tL67oOxT9q/DQQdi66cq93Sa3H1S5iza7Q==}
+    cpu: [arm]
+    os: [linux]
+
+  '@effect/tsgo-linux-x64@0.81.1':
+    resolution: {integrity: sha512-q0ofrSRf4rV/fux5/lR6gCboCFXyrfjb8nRmfMdHgzNCONNcobQRxaP0qnK4kdrgWloEl629Emvdit5PJ8InMg==}
+    cpu: [x64]
+    os: [linux]
+
+  '@effect/tsgo-win32-arm64@0.81.1':
+    resolution: {integrity: sha512-jmka19dbc+yZacg4CobxPdGpMCDM2HnQc8frNzj2d61iwgxmBhdOafWz0May802oczJNxPrd/rTLd+R4EuXlJw==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@effect/tsgo-win32-x64@0.81.1':
+    resolution: {integrity: sha512-Ttgzox9elR5fPttgegrxMvXCnjlEWWAL2L0dapfaLwFfVSwNHlC6/Ma5fVyFbXrjKsAl94O3JJRMgv9GMm7qhg==}
+    cpu: [x64]
+    os: [win32]
+
+  '@effect/tsgo@0.81.1':
+    resolution: {integrity: sha512-liAZwhn4FL0bZhk1okjYGDxD37Wl1iZwdH+z/7F1PMwqOTW+CkRP1My5/5sDs5OwNLYJa2oSPemOQJSxVIgH4Q==}
+    hasBin: true
+
+  '@effect/vitest@4.2.3':
+    resolution: {integrity: sha512-+CUFXhWGzpPxSqjBW+crPtbHO8DhjcjJJQY98I7wySjGnd/utzj02K2NkyD6aEmjitvtPejDdv0FYTXkFLZ5pw==}
+    peerDependencies:
+      effect: ^4.2.3
+      vitest: '>=5.0.0 <6.0.0'
 
   '@electric-sql/pglite@0.6.4':
     resolution: {integrity: sha512-iRuBmkwJ0/vjJ9YQDJC1kk5s1eZI+hiNE9bvLXF7FaO0nvLyYc31l4sek+oDmBkBYz8rJp/XK6gg3SnTdNs0vQ==}
@@ -751,6 +852,42 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@redis/bloom@6.4.0':
+    resolution: {integrity: sha512-haBv1OKeJoKxoAxwKEHPDKdoZaLIuWAKNr4VFRF2C3Rjjn7Ese5fijEW6295rMBIyddZfuIOcvH1aZ/yKzy8vQ==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
+  '@redis/client@6.4.0':
+    resolution: {integrity: sha512-XEFSX0W1BUVFwtWC41vk5P/U5CqvacBWypFbmYHdF1gJeIYWWmEzsM2R5mPb+65SdODFQk7xuuMPFP6s1t9nhw==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@node-rs/xxhash': ^1.1.0
+      '@opentelemetry/api': '>=1 <2'
+    peerDependenciesMeta:
+      '@node-rs/xxhash':
+        optional: true
+      '@opentelemetry/api':
+        optional: true
+
+  '@redis/json@6.4.0':
+    resolution: {integrity: sha512-Dtxn3c2u5H5r3MA6kMrFI6iSOo4BIwibwkep94BMBD5ba1Eik1UYIwInX9lZ10RdUT4+BD7ZS9lAoORBvXUEYg==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
+  '@redis/search@6.4.0':
+    resolution: {integrity: sha512-B4L2OD5BMwbOYewQ9KGJfukLUkRQz1gc91TEOxz76KLeJsLbHB0XXa7sKMNoB3JURPWvhuY0PE04fHQVYZPZKg==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
+  '@redis/time-series@6.4.0':
+    resolution: {integrity: sha512-5QpeIlX/r0h0//JfJ8h4/Il9i0SGHhnOkdcocOhFDp0pb8VgVCEkxeCkUx8IR3g3rlq+uiPIf4NCueveHS9Vbw==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
   '@rolldown/binding-android-arm-eabi@1.5.1':
     resolution: {integrity: sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -898,6 +1035,9 @@ packages:
 
   '@types/unist@3.0.3':
     resolution: {integrity: sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
@@ -1185,6 +1325,9 @@ packages:
 
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
+
+  effect@4.2.3:
+    resolution: {integrity: sha512-2PnV/2Esh4NoB315HaDO9XCQDoSOkIXjfcUXbdLfM+or8GG0qfKZD34Kk15t10nbotUvYfj1dbz2RgvWFs/XiA==}
 
   encodeurl@2.0.3:
     resolution: {integrity: sha512-mIteYONiEfc4xWf2F1WXovh1c8npzS00vNeiUPdwFF+QlVJni+gNvpQltLMQhob8rew/bWWc/bGTuUr0EUGt0w==}
@@ -1820,6 +1963,10 @@ packages:
     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
     engines: {node: '>=0.10.0'}
 
+  redis@6.4.0:
+    resolution: {integrity: sha512-8Xk9zRovBNDzIO3xRi036QFgijIZKeIPjQJ5VhgxV8nxkxDP5GlE5se71G1I4TnUTojbCtmfKzXpioxlDhHJvg==}
+    engines: {node: '>= 20.0.0'}
+
   remark-gfm@4.0.1:
     resolution: {integrity: sha512-1quofZ2RQ9EWdeN34S79+KExV1764+wCUGop5CPL1WGdD0ocPpu91lzPGbwWMECpEpd42kJGQwzRfyov9j4yNg==}
 
@@ -1973,6 +2120,10 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
+    engines: {node: '>=22.19.0'}
+
   unified@11.0.5:
     resolution: {integrity: sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==}
 
@@ -2106,6 +2257,18 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   xtend@4.0.2:
     resolution: {integrity: sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ==}
     engines: {node: '>=0.4'}
@@ -2128,15 +2291,24 @@ packages:
 
 snapshots:
 
-  '@agent-access/client@file:vendor/agent-access-client-0.3.0.tgz': {}
+  '@agent-access/client@file:vendor/agent-access-client-0.5.1.tgz(effect@4.2.3)':
+    dependencies:
+      effect: 4.2.3
 
-  '@agent-kit/database@file:vendor/agent-kit-database-0.1.0.tgz':
+  '@agent-kit/database@file:vendor/agent-kit-database-0.2.0.tgz(effect@4.2.3)':
     dependencies:
       '@electric-sql/pglite': 0.6.4
       aws4fetch: 1.0.20
       pg: 8.23.1
+    optionalDependencies:
+      effect: 4.2.3
     transitivePeerDependencies:
       - pg-native
+
+  '@agent-kit/product@file:vendor/agent-kit-product-0.2.2.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)':
+    optionalDependencies:
+      '@effect/platform-node': 4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      effect: 4.2.3
 
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.357':
     optional: true
@@ -2229,6 +2401,61 @@ snapshots:
 
   '@biomejs/cli-win32-x64@2.6.12':
     optional: true
+
+  '@effect/platform-node-shared@4.2.3(effect@4.2.3)':
+    dependencies:
+      '@types/ws': 8.18.2
+      effect: 4.2.3
+      ws: 8.23.4
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0))':
+    dependencies:
+      '@effect/platform-node-shared': 4.2.3(effect@4.2.3)
+      effect: 4.2.3
+      redis: 6.4.0(@opentelemetry/api@1.10.0)
+      undici: 8.14.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@effect/tsgo-darwin-arm64@0.81.1':
+    optional: true
+
+  '@effect/tsgo-darwin-x64@0.81.1':
+    optional: true
+
+  '@effect/tsgo-linux-arm64@0.81.1':
+    optional: true
+
+  '@effect/tsgo-linux-arm@0.81.1':
+    optional: true
+
+  '@effect/tsgo-linux-x64@0.81.1':
+    optional: true
+
+  '@effect/tsgo-win32-arm64@0.81.1':
+    optional: true
+
+  '@effect/tsgo-win32-x64@0.81.1':
+    optional: true
+
+  '@effect/tsgo@0.81.1':
+    optionalDependencies:
+      '@effect/tsgo-darwin-arm64': 0.81.1
+      '@effect/tsgo-darwin-x64': 0.81.1
+      '@effect/tsgo-linux-arm': 0.81.1
+      '@effect/tsgo-linux-arm64': 0.81.1
+      '@effect/tsgo-linux-x64': 0.81.1
+      '@effect/tsgo-win32-arm64': 0.81.1
+      '@effect/tsgo-win32-x64': 0.81.1
+
+  '@effect/vitest@4.2.3(effect@4.2.3)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))':
+    dependencies:
+      effect: 4.2.3
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   '@electric-sql/pglite@0.6.4': {}
 
@@ -2542,6 +2769,26 @@ snapshots:
   '@oxc-resolver/binding-win32-x64-msvc@11.25.0':
     optional: true
 
+  '@redis/bloom@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
+    dependencies:
+      '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
+
+  '@redis/client@6.4.0(@opentelemetry/api@1.10.0)':
+    optionalDependencies:
+      '@opentelemetry/api': 1.10.0
+
+  '@redis/json@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
+    dependencies:
+      '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
+
+  '@redis/search@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
+    dependencies:
+      '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
+
+  '@redis/time-series@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
+    dependencies:
+      '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
+
   '@rolldown/binding-android-arm-eabi@1.5.1':
     optional: true
 
@@ -2645,6 +2892,10 @@ snapshots:
   '@types/unist@2.0.11': {}
 
   '@types/unist@3.0.3': {}
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 26.6.12
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     optional: true
@@ -2837,6 +3088,8 @@ snapshots:
       gopd: 1.2.0
 
   ee-first@1.1.1: {}
+
+  effect@4.2.3: {}
 
   encodeurl@2.0.3: {}
 
@@ -3744,6 +3997,17 @@ snapshots:
 
   react@19.3.1: {}
 
+  redis@6.4.0(@opentelemetry/api@1.10.0):
+    dependencies:
+      '@redis/bloom': 6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))
+      '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
+      '@redis/json': 6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))
+      '@redis/search': 6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))
+      '@redis/time-series': 6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))
+    transitivePeerDependencies:
+      - '@node-rs/xxhash'
+      - '@opentelemetry/api'
+
   remark-gfm@4.0.1:
     dependencies:
       '@types/mdast': 4.0.4
@@ -3968,6 +4232,8 @@ snapshots:
 
   undici-types@8.9.0: {}
 
+  undici@8.14.1: {}
+
   unified@11.0.5:
     dependencies:
       '@types/unist': 3.0.3
@@ -4062,6 +4328,8 @@ snapshots:
   why-is-node-running@3.2.1: {}
 
   wrappy@1.0.2: {}
+
+  ws@8.23.4: {}
 
   xtend@4.0.2: {}
 

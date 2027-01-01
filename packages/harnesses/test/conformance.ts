@@ -313,6 +313,32 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
       expect(ofType(next, "handoff")).toEqual([]);
     });
 
+    it("ends the turn of a session that is closed", async () => {
+      const session = await world.session(harness);
+      let begin = () => {};
+      const begun = new Promise<void>((resolve) => {
+        begin = resolve;
+      });
+      const nothing = () => {};
+      const running = session.run(
+        { text: "slow", images: [] },
+        {
+          ...{ start: nothing, complete: nothing, notice: nothing, delta: () => begin() },
+          approve: async (): Promise<boolean> => false,
+          question: async () => ({}),
+        },
+      );
+      await begun;
+      await session.close();
+      // Not how: Antigravity says of a turn that is cut off that it has finished.
+      const ended = running.then(
+        () => "ended",
+        () => "ended",
+      );
+      const late = new Promise((resolve) => setTimeout(resolve, 10_000, "still runs"));
+      expect(await Promise.race([ended, late])).toBe("ended");
+    });
+
     it("resumes its own session after a restart, without being told the history again", async () => {
       const on = await conversation();
       await world.turn(on, id, "say marker-first");

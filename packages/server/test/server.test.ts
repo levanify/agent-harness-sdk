@@ -132,6 +132,17 @@ describe("the server", () => {
     }
   });
 
+  it("takes an image that is as large as one may be", async () => {
+    const ann = server.as("ann");
+    await ann.putKey(key);
+    const { id } = await ann.createConversation();
+    const { red } = pictures;
+    const data = red.data.slice(0, 80) + "A".repeat(4_999_920);
+    await ann.send(id, { text: "hi", images: [{ ...red, data }], model });
+    await follow(ann, id, "turn.ended");
+    expect((await ann.conversation(id)).id).toBe(id);
+  });
+
   it("asks for a key again when the master key has changed", async () => {
     await server.as("ann").putKey(key);
     await server.as("ann").putKey({ type: "openai", apiKey: "sk-old-openai" });
@@ -148,6 +159,17 @@ describe("the server", () => {
     await expect(ann.putKey({ ...key, apiKey: "sk-ant-\u2026xyz" })).rejects.toMatchObject(invalid);
     const connection = { url: "https://mcp.example.com", headers: { "x-key": "a\u2026" } };
     await expect(ann.putConnection("x", connection)).rejects.toMatchObject(invalid);
+  });
+
+  it("opens a stream at once, also when nothing has happened yet", async () => {
+    const { id } = await server.as("ann").createConversation();
+    const { port, close } = await server.listen(0);
+    const { status } = await fetch(`http://127.0.0.1:${port}/v1/conversations/${id}/events`, {
+      headers: { cookie: cookieOf("ann"), origin: ORIGIN },
+      signal: AbortSignal.timeout(3_000),
+    });
+    expect(status).toBe(200);
+    await close();
   });
 
   it("ends the stream of a deleted conversation with an error", async () => {
@@ -237,6 +259,28 @@ describe("the server", () => {
     expect(await ann.updateConversation(id, { title: "a\u0000b" })).toMatchObject({
       title: "a\u0000b",
     });
+  });
+
+  it("knows a path only as it is written, so that no other spelling passes a check", async () => {
+    const ann = server.as("ann");
+    await ann.putKey(key);
+    const { id } = await ann.createConversation();
+    const headers = { cookie: cookieOf("ann") };
+    const code = async (path: string) => {
+      const answer = await fetch(server.baseUrl + path, { headers });
+      return [answer.status, (await answer.json()).error?.code];
+    };
+    expect(await code("/v1/me")).toEqual([200, undefined]);
+    for (const path of [
+      "/V1/me",
+      "/v1/ME",
+      "/v1/me/",
+      "/v1//me",
+      "/v1/Keys",
+      `/v1/conversations/${id}/`,
+    ])
+      expect(await code(path), path).toEqual([404, "not_found"]);
+    expect(await code(`/V1/conversations/${id}`)).toEqual([404, "not_found"]);
   });
 
   it("explains a bad request", async () => {

@@ -149,7 +149,7 @@
                   }
                 ],
                 "paths": {
-                  "node:child_process": "Start programs with `spawnGroup` of process.ts. It gives them no secret of ours, and ends what they started."
+                  "node:child_process": "Start programs with `startProgram` of programs.ts. It ends them with everything that they started."
                 }
               }
             }
@@ -158,7 +158,10 @@
       }
     },
     {
-      "includes": ["packages/harnesses/src/process.ts", "packages/harnesses/src/sandbox/docker.ts"],
+      "includes": [
+        "packages/harnesses/src/programs.ts",
+        "packages/harnesses/src/sandbox/docker.ts"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -182,10 +185,7 @@
       }
     },
     {
-      "includes": [
-        "packages/harnesses/src/process.ts",
-        "packages/harnesses/src/antigravity-binary.ts"
-      ],
+      "includes": ["packages/harnesses/src/install-antigravity.ts"],
       "linter": {
         "rules": {
           "style": {
@@ -211,6 +211,7 @@
                 ],
                 "paths": {
                   "@agent-kit/database": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there.",
+                  "@agent-kit/database/effect": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there.",
                   "node:sqlite": "Only old-sqlite.ts reads what versions up to 0.4.1 kept. New data goes to Postgres."
                 }
               }
@@ -220,18 +221,11 @@
       }
     },
     {
-      "includes": ["packages/server/src/main.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noProcessEnv": "off"
-          }
-        }
-      }
-    },
-    {
       "includes": [
         "packages/server/src/database.ts",
+        "packages/server/src/live.ts",
+        "packages/server/src/promises.ts",
+        "packages/server/src/settings.ts",
         "packages/server/src/store.ts",
         "packages/server/src/vault.ts"
       ],
@@ -271,7 +265,8 @@
                   }
                 ],
                 "paths": {
-                  "@agent-kit/database": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there."
+                  "@agent-kit/database": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there.",
+                  "@agent-kit/database/effect": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there."
                 }
               }
             }

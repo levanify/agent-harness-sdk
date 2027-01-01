@@ -9,6 +9,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
+COPY vendor vendor
 COPY packages/core/package.json packages/core/
 COPY packages/harnesses/package.json packages/harnesses/
 RUN pnpm install --frozen-lockfile --prod --filter @levanify/harness-adapters...

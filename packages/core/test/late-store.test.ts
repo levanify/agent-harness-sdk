@@ -138,3 +138,46 @@ it("takes the next message and new settings from whoever has just seen the end o
   await engine.idle(id);
   expect(log.prompts).toHaveLength(2);
 });
+
+it("does not let a tool run when the user stops between the yes and its saving", async () => {
+  const store = memoryStore();
+  let save = () => {};
+  let isSaving = () => {};
+  const held = new Promise<void>((done) => {
+    save = done;
+  });
+  const saving = new Promise<void>((done) => {
+    isSaving = done;
+  });
+  const became: string[] = [];
+  const { harness } = fakeHarness("claude", async (_, turn, stopped) => {
+    const asked = turn.approve({ kind: "command", name: "Bash", input: { command: "rm" } });
+    asked.then(
+      () => became.push("ran"),
+      () => became.push("did not run"),
+    );
+    await stopped;
+    return completed;
+  });
+  const late: Store = {
+    ...store,
+    async setBinding(...binding) {
+      if (binding[2]?.running) {
+        isSaving();
+        await held;
+      }
+      return store.setBinding(...binding);
+    },
+  };
+  const { engine } = engineWith([harness], {}, { store: late });
+  const { id } = await engine.createConversation(me);
+  await engine.send(id, { ...claude, text: "hi" });
+  const opened = (await until(engine, id, "request.opened")).at(-1);
+  if (opened?.type !== "request.opened") throw new Error("Nothing was asked.");
+  await engine.answer(id, opened.request.id, { type: "approval", decision: "allow" });
+  await saving;
+  await engine.interrupt(id);
+  save();
+  await engine.idle(id);
+  await expect.poll(() => became).toEqual(["did not run"]);
+});

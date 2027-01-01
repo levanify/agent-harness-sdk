@@ -38,6 +38,10 @@ Harnesses are set to ask before every command, change of a file and tool of a se
 
 **What a missing server means.** A server that cannot be reached costs its tools, not the turn, and the user gets a notice. The programs differ here: Codex would start without waiting for its servers, and Antigravity would fail every turn. The adapters make up for that.
 
+**What ends a program.** A session has a scope, and the program lives in it. A stop, a failed start, five idle minutes and the end of the server all close that scope, which asks the program and everything it started to end and then makes them. For a server that is killed and can close nothing, a small shell beside each program waits for the server to go and does the same.
+
+**What is never repeated.** A turn. Not after a crash, not after a lost connection, and not as a stored job: its tools may have done their work already.
+
 One suite, [conformance.ts](../packages/harnesses/test/conformance.ts), runs against all three real programs. A new harness is done when it passes.
 
 ### 3. Keys stay outside
@@ -95,7 +99,7 @@ interface Sandbox {
 
 ## Storage
 
-`Store` in [ports.ts](../packages/core/src/ports.ts) is all that the engine asks of a database. [store-contract.ts](../packages/core/test/store-contract.ts) says what it must do, and runs against both the memory store and Postgres.
+`Store` in [parts.ts](../packages/core/src/parts.ts) is all that the engine asks of a database. [ports.ts](../packages/core/src/ports.ts) has it for programs with promises. [store-contract.ts](../packages/core/test/store-contract.ts) says what it must do, and runs against both the memory store and Postgres.
 
 [store.ts](../packages/server/src/store.ts) keeps it in Postgres, through `@agent-kit/database`: on a server, or built into this process. Both run the same SQL and the same tests.
 
@@ -122,6 +126,7 @@ Known limits:
 - With `HARNESS_UNSAFE_WORKSPACE_TOOLS` on Linux, Antigravity still wraps each command in a sandbox of its own. Where the system does not allow user namespaces (Ubuntu 24.04, most containers) its commands fail with "operation not permitted". Use our sandbox instead, which does not need them.
 - On a Mac, the labs' programs may look into the keychain of whoever runs the server, and a window then asks for it. The adapters turn that off where a program has a setting for it, which is Codex only. In our Docker sandbox there is no keychain.
 - Reading files in the workspace: Claude Code does not ask, Antigravity does.
+- Without a sandbox, a command that opens a process group of its own, such as one that starts a service, goes on after a stop and after the end of the server. What ends a program ends its group. In a sandbox everything ends with the container.
 - Disk use in a sandbox is not limited.
 - Workspace conversations stop working when the operator takes the sandbox away. They never fall back to the host.
 - Claude's background commands are off. Claude Code answers by itself when one ends, and that answer would be taken for the next turn's.
@@ -130,6 +135,7 @@ Known limits:
 - With `HARNESS_LOGIN`, Claude and Codex keep their sessions in your own `~/.claude` and `~/.codex`. Deleting a conversation here does not remove those.
 - With `HARNESS_LOGIN`, Claude Code tells the model the email address of that login, and has no setting against it. With a key it does not. One more reason why a login is for its owner only.
 - The server does not limit how often a user may call it. Put that in front.
+- Nor does it limit how much waits in its memory for somebody who follows a conversation and reads slowly.
 
 ## Not in this version
 

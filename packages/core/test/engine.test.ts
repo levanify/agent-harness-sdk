@@ -281,3 +281,27 @@ it("shows nothing as running in a turn that a restart ended", async () => {
   const [turn] = [...before, ...after].reduce(applyEvent, emptyView).turns;
   expect(turn?.items.map(({ status }) => status)).toEqual(["completed", "interrupted"]);
 });
+
+it("does not tell a harness again what its session has, also when that goes on under a new id", async () => {
+  const { harness, log } = echo();
+  let starts = 0;
+  const renaming: typeof harness = {
+    ...harness,
+    start: async ({ resume, ...options }, signal) => ({
+      ...(await harness.start(options, signal)),
+      id: `session-${++starts}`,
+    }),
+  };
+  const { engine, make } = engineWith([renaming]);
+  const { id } = await engine.createConversation(me);
+  await engine.send(id, { ...claude, text: "first" });
+  await engine.idle(id);
+  await engine.close();
+
+  const later = make();
+  await later.send(id, { ...claude, text: "second" });
+  await later.idle(id);
+  expect(starts).toBe(2);
+  expect(log.prompts).toEqual(["first", "second"]);
+  await later.close();
+});

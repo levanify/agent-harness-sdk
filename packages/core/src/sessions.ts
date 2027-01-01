@@ -1,12 +1,8 @@
-import type { Conversation, Credential, Effort, McpServer } from "./contracts.ts";
-import {
-  type Folders,
-  type Gateway,
-  type Grant,
-  type Harness,
-  type HarnessSession,
-  SessionLost,
-} from "./ports.ts";
+/** The harness processes, at most one for each conversation. */
+import { Deferred, Effect, Equal, Hash, RcMap, Scope } from "effect";
+import type { Conversation, Credential, Effort } from "./contracts.ts";
+import { Limit } from "./errors.ts";
+import { Folders, Gateway, type Harness, type HarnessSession, type McpServer } from "./parts.ts";
 
 /** What a turn needs its process to have been started with. */
 export type Wanted = {
@@ -22,149 +18,189 @@ export type Wanted = {
   resume: string | undefined;
 };
 
-type Running = {
-  /** Everything the process was started with, and the session it has now. */
-  setup: string;
-  session: HarnessSession;
-  grant: Grant;
-  /** Set while it waits for the next message. */
-  idle?: ReturnType<typeof setTimeout>;
+/**
+ * Two turns can share a process when this is the same for both. Everything that decides about rights is in it: the
+ * conversation and its person's key, its tools and settings, and each server with the headers that go to it.
+ */
+class Setup implements Equal.Equal {
+  readonly wanted: Wanted;
+  readonly #text: string;
+  constructor(wanted: Wanted) {
+    this.wanted = wanted;
+    const { harness, conversation, model, effort, fingerprint, servers } = wanted;
+    const reached = servers.map(({ name, url, headers, trusted, capabilities }) => [
+      ...[name, url, headers, trusted, capabilities],
+    ]);
+    this.#text = JSON.stringify([
+      ...[conversation.id, harness.id, model, effort, fingerprint, reached],
+    ]);
+  }
+  [Equal.symbol](that: unknown): boolean {
+    return that instanceof Setup && that.#text === this.#text;
+  }
+  [Hash.symbol](): number {
+    return Hash.string(this.#text);
+  }
+}
+
+/** A process, from before its start until it is gone. Until then it holds its session, folder and place. */
+type Process = {
+  readonly setup: Setup;
+  session?: HarnessSession;
+  isLeaving: boolean;
+  readonly gone: Deferred.Deferred<void>;
 };
 
 type Options = {
-  gateway: Gateway;
-  folders: Folders;
   limits: { idleSessionMs: number; sessions: number; stopMs: number };
   /** Conversations that have, or are about to have, a turn. */
   busy: ReadonlyMap<string, unknown>;
 };
 
-/** The harness processes, at most one for each conversation. */
-export class Sessions {
-  readonly #running = new Map<string, Running>();
-  /** Processes on their way out. They still hold their session, folder and place. */
-  readonly #leaving = new Map<string, Promise<void>>();
-  readonly #options: Options;
+export const makeSessions = Effect.fnUntraced(function* ({ limits, busy }: Options) {
+  const folders = yield* Folders;
+  const gateway = yield* Gateway;
+  const scope = yield* Effect.scope;
+  const processes = new Map<string, Set<Process>>();
+  const of = (conversationId: string) => [...(processes.get(conversationId) ?? [])];
 
-  constructor(options: Options) {
-    this.#options = options;
-  }
+  const register = (setup: Setup) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const process: Process = { setup, isLeaving: false, gone: Deferred.makeUnsafe() };
+        const { id } = setup.wanted.conversation;
+        processes.set(id, (processes.get(id) ?? new Set()).add(process));
+        return process;
+      }),
+      (process) =>
+        Effect.suspend(() => {
+          const { id } = setup.wanted.conversation;
+          const all = processes.get(id);
+          all?.delete(process);
+          if (all?.size === 0) processes.delete(id);
+          return Deferred.succeed(process.gone, undefined);
+        }),
+    );
 
-  /** The process this conversation already has, if it fits, or a new one. */
-  async open(
-    wanted: Wanted,
-    stopped: AbortSignal,
-  ): Promise<{ session: HarnessSession; resumed: boolean }> {
-    const { conversation, harness, servers } = wanted;
-    const running = this.#running.get(conversation.id);
-    if (running && running.setup === setupOf(wanted, wanted.resume)) {
-      clearTimeout(running.idle);
-      return { session: running.session, resumed: true };
-    }
-    const ready = this.close(conversation.id).then(() => this.#makeRoom());
-    await Promise.race([ready, rejectsOn(stopped)]);
-
-    const folders = await this.#options.folders.open(conversation.id, harness.id);
-    const grant = await this.#options.gateway.grant(wanted.credential, servers);
-    const start = (resume: string | undefined) =>
+  /** Its scope is the life of the process. What is opened last is closed first. */
+  const start = Effect.fnUntraced(function* (setup: Setup) {
+    const process = yield* register(setup);
+    const { harness, conversation, credential, servers, model, effort, resume } = setup.wanted;
+    const places = yield* folders.open(conversation.id, harness.id);
+    const grant = yield* gateway.grant(credential, servers);
+    const started = (resume: string | undefined) =>
       harness.start({
-        ...folders,
+        ...places,
         ...(resume && { resume }),
-        model: wanted.model,
-        ...(wanted.effort && { effort: wanted.effort }),
+        model,
+        ...(effort && { effort }),
         instructions: conversation.instructions,
         tools: conversation.tools,
         access: grant.access,
         mcpServers: grant.mcpServers,
       });
-    try {
-      let resumed = wanted.resume !== undefined;
-      const starting = start(wanted.resume).catch((error: unknown) => {
-        if (!(error instanceof SessionLost)) throw error;
-        resumed = false;
-        return start(undefined);
-      });
-      const session = await Promise.race([starting, rejectsOn(stopped)]).catch((error: unknown) => {
-        // Nobody waits for it any more, but it may still come.
-        void this.#leave(
-          conversation.id,
-          starting.then((late) => late.close()),
-        );
-        throw error;
-      });
-      this.#running.set(conversation.id, { setup: setupOf(wanted, session.id), session, grant });
-      return { session, resumed };
-    } catch (error) {
-      grant.revoke();
-      throw error;
-    }
-  }
-
-  /** Keeps the process for the next message, for a while. */
-  rest(conversationId: string): void {
-    const running = this.#running.get(conversationId);
-    if (!running) return;
-    clearTimeout(running.idle);
-    running.idle = setTimeout(
-      () => void this.close(conversationId),
-      this.#options.limits.idleSessionMs,
+    // Only `SessionLost` says that it has to hear everything again. A session may also go on under a new id.
+    let goesOn = resume !== undefined;
+    const session = yield* started(resume).pipe(
+      Effect.catchTag("SessionLost", () => {
+        goesOn = false;
+        return started(undefined);
+      }),
     );
-  }
+    // From the first moment of its end, nobody is given it any more.
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        process.isLeaving = true;
+      }),
+    );
+    process.session = session;
+    return { session, goesOn };
+  });
 
-  /** Resolves when nothing uses the conversation's session and folder any more. */
-  async close(conversationId: string): Promise<void> {
-    const running = this.#running.get(conversationId);
-    if (running) {
-      this.#running.delete(conversationId);
-      clearTimeout(running.idle);
-      running.grant.revoke();
-      void this.#leave(conversationId, running.session.close());
+  const running = yield* RcMap.make({
+    lookup: start,
+    idleTimeToLive: limits.idleSessionMs,
+    capacity: limits.sessions,
+  });
+
+  /** They end once nothing holds them. This does not wait for it. */
+  const dismiss = Effect.fnUntraced(function* (all: readonly Process[]) {
+    for (const process of all) {
+      if (process.isLeaving) continue;
+      process.isLeaving = true;
+      yield* Effect.forkIn(RcMap.invalidate(running, process.setup), scope, {
+        startImmediately: true,
+      });
     }
-    await this.#leaving.get(conversationId);
-  }
+  });
 
-  async closeAll(): Promise<void> {
-    const all = new Set([...this.#running.keys(), ...this.#leaving.keys()]);
-    await Promise.all([...all].map((id) => this.close(id)));
-  }
-
-  /** Not for ever: a harness that cannot even end must not block its conversation. */
-  #leave(conversationId: string, gone: Promise<void>): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const enough = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, this.#options.limits.stopMs);
-    });
-    const earlier = this.#leaving.get(conversationId);
-    const left = Promise.race([Promise.allSettled([earlier, gone]), enough]).then(() => {
-      clearTimeout(timer);
-      if (this.#leaving.get(conversationId) === left) this.#leaving.delete(conversationId);
-    });
-    this.#leaving.set(conversationId, left);
-    return left;
-  }
+  /**
+   * Done when nothing uses the conversation's session and folder any more. Not for ever: a harness that cannot even
+   * end must not block its conversation, and goes on ending by itself.
+   */
+  const close = Effect.fnUntraced(function* (conversationId: string) {
+    const all = of(conversationId);
+    yield* dismiss(all);
+    yield* Effect.forEach(all, ({ gone }) => Deferred.await(gone), {
+      ...{ concurrency: "unbounded", discard: true },
+    }).pipe(Effect.timeoutOption(limits.stopMs));
+  });
 
   /** Closes waiting processes, so that with one for every running turn we stay within the limit. */
-  async #makeRoom(): Promise<void> {
-    const { busy, limits } = this.#options;
-    const waiting = [...this.#running.keys()].filter((id) => !busy.has(id));
-    const leaving = [...this.#leaving.keys()].filter((id) => !busy.has(id));
+  const makeRoom = Effect.suspend(() => {
+    const others = [...processes].filter(([id]) => !busy.has(id));
+    const isWaiting = ([, all]: (typeof others)[number]) =>
+      [...all].some(({ isLeaving }) => !isLeaving);
+    const waiting = others.filter(isWaiting);
     const room = Math.max(0, limits.sessions - busy.size);
-    if (waiting.length + leaving.length <= room) return;
+    if (others.length <= room) return Effect.void;
+    const leaving = others.filter((each) => !isWaiting(each));
     const extra = waiting.slice(0, Math.max(0, waiting.length - room));
-    await Promise.all([...leaving, ...extra].map((id) => this.close(id)));
-  }
-}
-
-/** Two turns can share a process when this is the same for both. */
-const setupOf = (
-  { harness, model, effort, fingerprint, servers }: Wanted,
-  sessionId: string | undefined,
-) => JSON.stringify([harness.id, sessionId, model, effort, fingerprint, servers]);
-
-function rejectsOn(signal: AbortSignal): Promise<never> {
-  return new Promise((_, reject) => {
-    const stop = () => reject(signal.reason);
-    if (signal.aborted) stop();
-    else signal.addEventListener("abort", stop, { once: true });
+    return Effect.forEach([...leaving, ...extra], ([id]) => close(id), {
+      ...{ concurrency: "unbounded", discard: true },
+    });
   });
-}
+
+  return {
+    close,
+
+    closeAll: Effect.suspend(() =>
+      Effect.forEach([...processes.keys()], close, { concurrency: "unbounded", discard: true }),
+    ),
+
+    /**
+     * The process this conversation already has, if it fits, or a new one. It is in use for as long as the scope, and
+     * then waits a while for the next message. A start that failed, or that nobody waits for any more, is not kept.
+     */
+    open: Effect.fnUntraced(function* (wanted: Wanted) {
+      const setup = new Setup(wanted);
+      const fits = of(wanted.conversation.id).some(
+        (process) =>
+          !process.isLeaving &&
+          process.session !== undefined &&
+          process.session.id === wanted.resume &&
+          Equal.equals(process.setup, setup),
+      );
+      if (!fits) {
+        yield* close(wanted.conversation.id);
+        yield* makeRoom;
+      }
+      // Whoever is done with it does not wait for its end: what never ends must not hold up a turn.
+      const held = yield* Effect.acquireRelease(Scope.make(), (held, exit) =>
+        Effect.forkIn(Scope.close(held, exit), scope, { startImmediately: true }),
+      );
+      const { session, goesOn } = yield* RcMap.get(running, setup).pipe(
+        Scope.provide(held),
+        Effect.catchTag(
+          "ExceededCapacityError",
+          () => new Limit({ message: "All harness processes are busy. Try again shortly." }),
+        ),
+        Effect.onError(() =>
+          dismiss(of(wanted.conversation.id).filter((one) => Equal.equals(one.setup, setup))),
+        ),
+      );
+      return { session, resumed: goesOn || session.id === wanted.resume };
+    }),
+  };
+});
+export type Sessions = Effect.Success<ReturnType<typeof makeSessions>>;

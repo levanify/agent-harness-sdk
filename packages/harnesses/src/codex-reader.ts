@@ -1,3 +1,4 @@
+/** What Codex says of a turn, as the items of a conversation. */
 import type {
   FailureCode,
   ItemStatus,
@@ -6,9 +7,11 @@ import type {
   TurnOutcome,
   TurnResult,
   Usage,
-} from "@levanify/harness-core";
+} from "@levanify/harness-core/effect";
+import { Result } from "effect";
 import { type CodexItem, type CodexTurn, type Notification, threadItem } from "./codex-protocol.ts";
-import { textOf } from "./wire.ts";
+import type { Unexpected } from "./errors.ts";
+import { textOf } from "./shapes.ts";
 
 /** Translates one turn. */
 export class CodexReader {
@@ -33,51 +36,46 @@ export class CodexReader {
     this.#declined.add(`${server}/${name}`);
   }
 
-  read({ type, value }: Notification): TurnOutcome | undefined {
+  /** The outcome, once the turn has ended. */
+  read({ type, value }: Notification): Result.Result<TurnOutcome | undefined, Unexpected> {
     switch (type) {
       case "turn/started":
         this.#turnId = value.turn.id;
-        return undefined;
+        return nothing;
       case "turn/completed":
-        return { result: resultOf(value.turn), usage: this.#usage };
+        return Result.succeed({ result: resultOf(value.turn), usage: this.#usage });
       case "item/started":
-        this.#started(value.item);
-        return undefined;
+        return Result.map(toolOf(value.item), (told) => this.#started(value.item, told?.tool));
       case "item/completed":
-        this.#completed(value.item);
-        return undefined;
+        return this.#completed(value.item);
       case "item/agentMessage/delta":
       case "item/commandExecution/outputDelta":
         this.#turn.delta(value.itemId, value.delta);
-        return undefined;
+        return nothing;
       case "item/reasoning/summaryTextDelta":
         this.#reason(value.itemId);
         this.#turn.delta(value.itemId, value.delta);
-        return undefined;
+        return nothing;
       case "item/reasoning/summaryPartAdded":
         if (value.summaryIndex > 0) this.#turn.delta(value.itemId, "\n\n");
-        return undefined;
+        return nothing;
       case "thread/tokenUsage/updated": {
         // A resumed thread first repeats the usage of its last turn.
-        if (value.turnId !== this.#turnId) return undefined;
+        if (value.turnId !== this.#turnId) return nothing;
         const { last } = value.tokenUsage;
         this.#usage.inputTokens += last.inputTokens;
         this.#usage.cachedInputTokens += last.cachedInputTokens;
         this.#usage.outputTokens += last.outputTokens;
-        return undefined;
+        return nothing;
       }
       case "mcpServer/startupStatus/updated":
-        return undefined; // Read when the session starts.
+        return nothing; // Read when the session starts.
     }
   }
 
-  #started(item: CodexItem): void {
-    const { id } = item;
-    if (item.type === "agentMessage") {
+  #started({ id, type }: CodexItem, tool: ToolItem | undefined): undefined {
+    if (type === "agentMessage")
       this.#turn.start({ type: "message", id, role: "assistant", text: "" });
-      return;
-    }
-    const tool = toolOf(item)?.tool;
     if (!tool) return;
     this.#tools.set(id, tool);
     this.#turn.start(tool);
@@ -89,35 +87,45 @@ export class CodexReader {
     this.#turn.start({ type: "reasoning", id, text: "" });
   }
 
-  #completed(item: CodexItem): void {
+  #completed(item: CodexItem): Result.Result<undefined, Unexpected> {
     const { id } = item;
-    const read = threadItem(item.type, item);
-    if (read?.type === "agentMessage") {
-      const { text } = read.value;
-      if (text) this.#turn.complete({ type: "message", id, role: "assistant", text }, "completed");
-      return;
-    }
-    if (read?.type === "reasoning") {
-      const text = read.value.summary.join("\n\n");
-      if (text) this.#turn.complete({ type: "reasoning", id, text }, "completed");
-      return;
-    }
-    const done = toolOf(item);
-    if (!done) return;
-    const { tool, status } = done;
-    this.#tools.delete(id);
-    const declined = status === "failed" && this.#declined.delete(`${tool.server}/${tool.name}`);
-    this.#turn.complete(tool, declined ? "declined" : status);
+    return Result.gen(
+      function* (this: CodexReader) {
+        const read = yield* threadItem(item.type, item);
+        if (read?.type === "agentMessage") {
+          const { text } = read.value;
+          if (text)
+            this.#turn.complete({ type: "message", id, role: "assistant", text }, "completed");
+        } else if (read?.type === "reasoning") {
+          const text = read.value.summary.join("\n\n");
+          if (text) this.#turn.complete({ type: "reasoning", id, text }, "completed");
+        }
+        const done = yield* toolOf(item);
+        if (!done) return undefined;
+        const { tool, status } = done;
+        this.#tools.delete(id);
+        const declined =
+          status === "failed" && this.#declined.delete(`${tool.server}/${tool.name}`);
+        this.#turn.complete(tool, declined ? "declined" : status);
+        return undefined;
+      }.bind(this),
+    );
   }
 }
+const nothing = Result.succeed(undefined);
 
-export const isTool = ({ type, value }: Notification): boolean =>
-  (type === "item/started" || type === "item/completed") && toolOf(value.item) !== undefined;
+export const isTool = ({ type, value }: Notification): Result.Result<boolean, Unexpected> =>
+  type === "item/started" || type === "item/completed"
+    ? Result.map(toolOf(value.item), (told) => told !== undefined)
+    : Result.succeed(false);
 
 /** `status` counts once the item is completed. */
-function toolOf(item: CodexItem): { tool: ToolItem; status: ItemStatus } | undefined {
-  const base = { type: "tool", id: item.id } as const;
-  const read = threadItem(item.type, item);
+const toolOf = (item: CodexItem): Result.Result<Told | undefined, Unexpected> =>
+  Result.map(threadItem(item.type, item), (read) => toolFrom(item.id, read));
+type Told = { tool: ToolItem; status: ItemStatus };
+type Read = Result.Result.Success<ReturnType<typeof threadItem>>;
+function toolFrom(id: string, read: Read): Told | undefined {
+  const base = { type: "tool", id } as const;
   switch (read?.type) {
     case "commandExecution": {
       const { command, cwd, aggregatedOutput: output, status } = read.value;
@@ -131,7 +139,7 @@ function toolOf(item: CodexItem): { tool: ToolItem; status: ItemStatus } | undef
     }
     case "mcpToolCall": {
       const { tool: name, server, arguments: input, result, error, status } = read.value;
-      const output = error?.message ?? (result && textOf(result.content));
+      const output = error?.message ?? (result ? textOf(result.content) : undefined);
       const call = { kind: "mcp", name, server, input } as const;
       return {
         tool: { ...base, ...call, ...(output !== undefined && { output }) },
