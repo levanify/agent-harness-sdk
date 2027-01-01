@@ -1,4 +1,5 @@
 import http from "node:http";
+import { bodyOf } from "./body.ts";
 
 /**
  * A remote MCP server that wants a bearer token. Its tool `add` fails when `a` < 0. `wait` takes
@@ -11,12 +12,12 @@ export async function startMockMcp(token: string) {
   let delayMs = 0;
   const calls: { name: string; authorization: string | undefined }[] = [];
   const server = http.createServer(async (request, response) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(chunk);
+    const text = await bodyOf(request);
+    if (text === undefined) return;
     const { authorization } = request.headers;
     if (authorization !== `Bearer ${token}`) return void response.writeHead(401).end();
     if (request.method !== "POST") return void response.writeHead(405).end();
-    const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
+    const { id, method, params } = JSON.parse(text);
     if (id === undefined) return void response.writeHead(202).end();
     await new Promise((resolve) => setTimeout(resolve, delayMs));
     let result: object = {};

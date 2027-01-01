@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { testDatabase } from "@agent-kit/database/testing";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { cutMany } from "../../harnesses/test/cut.ts";
 
 /** `pnpm start` itself: the program that an operator runs, with settings from its environment. */
 
@@ -54,6 +55,7 @@ async function signIn(address: string, key: string) {
   const cookie = answer.headers.getSetCookie().map((one) => one.split(";", 1)[0]);
   return {
     status: answer.status,
+    cookie: cookie.join("; "),
     get: async (path: string) =>
       (await fetch(`${address}${path}`, { headers: { cookie: cookie.join("; ") } })).json(),
   };
@@ -151,4 +153,21 @@ it.each([
   expect(code).toBe(1);
   expect(output.length).toBeGreaterThan(20);
   expect(output).not.toContain("hunter2");
+});
+
+it("goes on when hundreds of requests are cut before, in and right after their body", async () => {
+  const server = run({});
+  const address = await server.wait(/Agent Harness on (\S+) with claude, codex/);
+  const { cookie, get } = await signIn(address, await server.wait(/with this owner key: (\S+)/));
+  const headers = [`cookie: ${cookie}`, `origin: ${ORIGIN}`];
+  await cutMany(`${address}/v1/conversations`, {}, headers);
+  // It reads such a body to its end before it refuses it, so the others were cut while it read.
+  const whole = await fetch(`${address}/v1/conversations`, {
+    ...{ method: "POST", headers: { cookie, origin: ORIGIN } },
+    body: JSON.stringify({ filling: "x" }),
+  });
+  expect(await whole.text()).toContain("filling");
+  expect(await get("/v1/me")).toMatchObject({ alone: true });
+  server.stop();
+  expect((await server.ended).code).toBe(0);
 });
