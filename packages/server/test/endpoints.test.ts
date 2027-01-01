@@ -427,7 +427,10 @@ it("works and tells Agent Access the same inside an app with a Hono of its own",
     pathToFileURL(join(copy, "dist/index.js")).href
   );
   expect(Other).not.toBe(Hono);
-  const host = new Other().route("/", server.app).get("*", (c) => c.text("a page of the app"));
+  const host = new Other()
+    // Our app was one of Hono once, and programs that took it in like this go on working.
+    .route("/", server.app as unknown as Hono)
+    .get("*", (c) => c.text("a page of the app"));
   const ada = people.person("ada");
   const asks = (headers: Record<string, string>) =>
     host.request(`${ORIGIN}/v1/conversations`, { headers });

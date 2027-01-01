@@ -1,10 +1,10 @@
-import type { Done } from "@agent-access/client";
+import type { Done } from "@agent-access/client/effect";
 
 /**
  * What an agent did, in the words that the admins of its organization read in Agent Access. They keep
  * these, so a name never changes.
  */
-export const ACTIONS: Readonly<Record<string, string>> = {
+export const ACTIONS = {
   "GET /v1/me": "read_me",
   "GET /v1/models": "list_models",
   "GET /v1/products": "list_products",
@@ -24,7 +24,8 @@ export const ACTIONS: Readonly<Record<string, string>> = {
   "POST /v1/conversations/:id/interrupt": "stop_turn",
   "POST /v1/conversations/:id/requests/:request": "answer_request",
   "GET /v1/conversations/:id/events": "follow_thread",
-};
+} as const;
+export type Endpoint = keyof typeof ACTIONS;
 
 export const outcomeOf = (status: number): Done["outcome"] =>
   status < 400 ? "ok" : status < 500 ? "refused" : "failed";

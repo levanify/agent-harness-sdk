@@ -132,6 +132,17 @@ describe("the server", () => {
     }
   });
 
+  it("takes an image that is as large as one may be", async () => {
+    const ann = server.as("ann");
+    await ann.putKey(key);
+    const { id } = await ann.createConversation();
+    const { red } = pictures;
+    const data = red.data.slice(0, 80) + "A".repeat(4_999_920);
+    await ann.send(id, { text: "hi", images: [{ ...red, data }], model });
+    await follow(ann, id, "turn.ended");
+    expect((await ann.conversation(id)).id).toBe(id);
+  });
+
   it("asks for a key again when the master key has changed", async () => {
     await server.as("ann").putKey(key);
     await server.as("ann").putKey({ type: "openai", apiKey: "sk-old-openai" });

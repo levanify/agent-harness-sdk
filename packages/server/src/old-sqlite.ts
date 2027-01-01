@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 
 /**
@@ -43,14 +44,14 @@ const newest = OLDEST + steps.length - 1;
 export function upgradeSqlite(db: DatabaseSync): void {
   const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
   const used = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'conversations'").get();
-  if (used && version < OLDEST)
-    throw new Error(
-      "The SQLite file is from an earlier version, which had users of its own. Set HARNESS_DATA_DIR to a new folder.",
-    );
-  if (version > newest)
-    throw new Error(
-      "The SQLite file was written by a newer version of this server. Start that one.",
-    );
+  assert.ok(
+    !used || version >= OLDEST,
+    "The SQLite file is from an earlier version, which had users of its own. Set HARNESS_DATA_DIR to a new folder.",
+  );
+  assert.ok(
+    version <= newest,
+    "The SQLite file was written by a newer version of this server. Start that one.",
+  );
   for (const step of steps.slice(version && version - OLDEST + 1)) db.exec(step);
   db.exec(`
     ALTER TABLE conversations ADD COLUMN organization TEXT;

@@ -184,6 +184,14 @@
             }
           },
           {
+            "include": ["packages/server/src/app.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error"
+              }
+            }
+          },
+          {
             "include": ["packages/core/src/pages.ts"],
             "options": {
               "diagnosticSeverity": {
@@ -206,6 +214,38 @@
                 "globalFetchInEffect": "error",
                 "globalDate": "off"
               }
+            }
+          },
+          {
+            "include": ["packages/server/src/main.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "strictEffectProvide": "off",
+                "schemaSync": "off"
+              },
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeServices",
+                "@effect/platform-bun/BunRuntime",
+                "@effect/platform-bun/BunServices"
+              ]
+            }
+          },
+          {
+            "include": ["packages/server/src/live.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "strictEffectProvide": "off",
+                "schemaSync": "off"
+              },
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeServices",
+                "@effect/platform-bun/BunRuntime",
+                "@effect/platform-bun/BunServices"
+              ]
             }
           },
           {
@@ -253,6 +293,23 @@
             }
           },
           {
+            "include": ["packages/server/src/index.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error"
+              }
+            }
+          },
+          {
+            "include": ["packages/server/src/names.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
             "include": ["packages/core/src/results.ts"],
             "options": {
               "diagnosticSeverity": {
@@ -263,6 +320,49 @@
           },
           {
             "include": ["packages/core/src/handoff.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/server/src/effect.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error"
+              }
+            }
+          },
+          {
+            "include": ["packages/server/src/asking.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error"
+              }
+            }
+          },
+          {
+            "include": ["packages/server/src/prices.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/server/src/people.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/server/src/bodies.ts"],
             "options": {
               "diagnosticSeverity": {
                 "globalFetchInEffect": "error",
@@ -296,7 +396,41 @@
             }
           },
           {
+            "include": ["packages/server/src/promises.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "strictEffectProvide": "off",
+                "extendsNativeError": "off"
+              },
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeServices",
+                "@effect/platform-bun/BunRuntime",
+                "@effect/platform-bun/BunServices"
+              ]
+            }
+          },
+          {
+            "include": ["packages/server/src/settings.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "processEnv": "off",
+                "processEnvInEffect": "off"
+              }
+            }
+          },
+          {
             "include": ["packages/harnesses/src/index.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error"
+              }
+            }
+          },
+          {
+            "include": ["packages/server/src/endpoints.ts"],
             "options": {
               "diagnosticSeverity": {
                 "globalFetchInEffect": "error"
@@ -433,8 +567,7 @@
               "packages/harnesses/src/process.ts",
               "packages/harnesses/src/registry.ts",
               "packages/harnesses/src/wire.ts",
-              "packages/harnesses/src/sandbox/sandboxed.ts",
-              "packages/server/src/**/*"
+              "packages/harnesses/src/sandbox/sandboxed.ts"
             ],
             "options": {
               "diagnosticSeverity": {

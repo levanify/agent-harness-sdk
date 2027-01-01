@@ -215,6 +215,7 @@
                 ],
                 "paths": {
                   "@agent-kit/database": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there.",
+                  "@agent-kit/database/effect": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there.",
                   "node:sqlite": "Only old-sqlite.ts reads what versions up to 0.4.1 kept. New data goes to Postgres."
                 }
               }
@@ -224,18 +225,11 @@
       }
     },
     {
-      "includes": ["packages/server/src/main.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noProcessEnv": "off"
-          }
-        }
-      }
-    },
-    {
       "includes": [
         "packages/server/src/database.ts",
+        "packages/server/src/live.ts",
+        "packages/server/src/promises.ts",
+        "packages/server/src/settings.ts",
         "packages/server/src/store.ts",
         "packages/server/src/vault.ts"
       ],
@@ -275,7 +269,8 @@
                   }
                 ],
                 "paths": {
-                  "@agent-kit/database": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there."
+                  "@agent-kit/database": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there.",
+                  "@agent-kit/database/effect": "Only store.ts writes conversations and only vault.ts writes secrets. Add a method there."
                 }
               }
             }

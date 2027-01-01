@@ -111,9 +111,74 @@
       "holds": "what one lab's program says, the gateway and the sandbox"
     },
     {
+      "path": "packages/server/src/bodies.ts",
+      "kind": "data",
+      "holds": "what HTTP lets in, and its limits"
+    },
+    {
+      "path": "packages/server/src/names.ts",
+      "kind": "data",
+      "holds": "the endpoints, and what Agent Access calls them"
+    },
+    {
+      "path": "packages/server/src/people.ts",
+      "kind": "rules",
+      "holds": "who may do what"
+    },
+    {
+      "path": "packages/server/src/prices.ts",
+      "kind": "data",
+      "holds": "what a turn on shared keys costs"
+    },
+    {
+      "path": "packages/server/src/settings.ts",
+      "kind": "settings",
+      "holds": "everything that the server is told from outside"
+    },
+    {
+      "path": "packages/server/src/asking.ts",
+      "kind": "actions",
+      "holds": "who asks, whether they may, and what is reported"
+    },
+    {
+      "path": "packages/server/src/endpoints.ts",
+      "kind": "actions",
+      "holds": "what each endpoint does"
+    },
+    {
+      "path": "packages/server/src/app.ts",
+      "kind": "edge",
+      "holds": "the endpoints over HTTP"
+    },
+    {
+      "path": "packages/server/src/live.ts",
+      "kind": "start",
+      "holds": "which services belong together"
+    },
+    {
+      "path": "packages/server/src/main.ts",
+      "kind": "start",
+      "holds": "the start of the server"
+    },
+    {
+      "path": "packages/server/src/promises.ts",
+      "kind": "runtime",
+      "holds": "the server for programs with promises"
+    },
+    {
+      "path": "packages/server/src/index.ts",
+      "kind": "index",
+      "holds": "what programs with promises import"
+    },
+    {
+      "path": "packages/server/src/effect.ts",
+      "kind": "index",
+      "holds": "what programs on Effect import"
+    },
+    {
       "path": "packages/server/src/",
       "kind": "services",
-      "holds": "the HTTP server around it"
+      "holds": "storage, keys, products, credits and what the engine asks"
     },
     {
       "path": "packages/client/src/",
@@ -153,7 +218,6 @@
     "packages/harnesses/src/process.ts",
     "packages/harnesses/src/registry.ts",
     "packages/harnesses/src/wire.ts",
-    "packages/harnesses/src/sandbox/sandboxed.ts",
-    "packages/server/src/"
+    "packages/harnesses/src/sandbox/sandboxed.ts"
   ]
 }

@@ -1,5 +1,7 @@
 import { createServer } from "node:http";
 import { AccessError } from "@agent-access/client";
+import { layerFrom } from "@agent-access/client/effect";
+import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { connectedProducts } from "../src/products.ts";
 import { cookies, follow, key, model, ORIGIN, people, restart, server } from "./support.ts";
@@ -123,8 +125,10 @@ describe("products of the same people", () => {
     const url = "https://boards.example/mcp";
     people.project("Whiteboard", url);
     people.letIn(person, url, acme);
-    const [board] = await connectedProducts(people, { person, organization: acme });
-    const works = async () => (await board?.pass?.())?.authorization;
+    const [board] = await Effect.runPromise(
+      Effect.provide(connectedProducts({ person, organization: acme }), layerFrom(people)),
+    );
+    const works = async () => board?.pass && (await Effect.runPromise(board.pass())).authorization;
     const { passes } = people;
     if (!passes) throw new Error();
     const { reachable } = passes;

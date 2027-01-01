@@ -5,19 +5,22 @@
   "type": "module",
   "license": "Apache-2.0",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./effect": "./src/effect.ts"
   },
   "dependencies": {
     "@agent-access/client": "file:../../vendor/agent-access-client-0.5.1.tgz",
     "@agent-kit/database": "file:../../vendor/agent-kit-database-0.2.0.tgz",
-    "@hono/node-server": "2.1.13",
+    "@agent-kit/product": "file:../../vendor/agent-kit-product-0.2.1.tgz",
+    "@effect/platform-node": "4.2.3",
     "@levanify/harness-adapters": "workspace:*",
     "@levanify/harness-core": "workspace:*",
-    "hono": "5.0.5",
-    "zod": "4.6.7"
+    "effect": "4.2.3"
   },
   "devDependencies": {
-    "@levanify/harness-client": "workspace:*"
+    "@hono/node-server": "2.1.13",
+    "@levanify/harness-client": "workspace:*",
+    "hono": "5.0.5"
   },
   "files": [
     "dist"
@@ -31,6 +34,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./effect": {
+        "types": "./dist/effect.d.ts",
+        "default": "./dist/effect.js"
       }
     }
   },

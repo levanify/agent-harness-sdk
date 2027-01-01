@@ -136,25 +136,31 @@ importers:
       '@agent-kit/database':
         specifier: file:../../vendor/agent-kit-database-0.2.0.tgz
         version: file:vendor/agent-kit-database-0.2.0.tgz(effect@4.2.3)
-      '@hono/node-server':
-        specifier: 2.1.13
-        version: 2.1.13(hono@5.0.5)
+      '@agent-kit/product':
+        specifier: file:../../vendor/agent-kit-product-0.2.1.tgz
+        version: file:vendor/agent-kit-product-0.2.1.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.3)
+      '@effect/platform-node':
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@levanify/harness-adapters':
         specifier: workspace:*
         version: link:../harnesses
       '@levanify/harness-core':
         specifier: workspace:*
         version: link:../core
-      hono:
-        specifier: 5.0.5
-        version: 5.0.5
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
+      effect:
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
+      '@hono/node-server':
+        specifier: 2.1.13
+        version: 2.1.13(hono@5.0.5)
       '@levanify/harness-client':
         specifier: workspace:*
         version: link:../client
+      hono:
+        specifier: 5.0.5
+        version: 5.0.5
 
 packages:
 
@@ -2404,7 +2410,6 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
-    optional: true
 
   '@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
@@ -2415,7 +2420,6 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
-    optional: true
 
   '@effect/tsgo-darwin-arm64@0.81.1':
     optional: true
@@ -2768,27 +2772,22 @@ snapshots:
   '@redis/bloom@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
       '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
-    optional: true
 
   '@redis/client@6.4.0(@opentelemetry/api@1.10.0)':
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
-    optional: true
 
   '@redis/json@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
       '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
-    optional: true
 
   '@redis/search@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
       '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
-    optional: true
 
   '@redis/time-series@6.4.0(@redis/client@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
       '@redis/client': 6.4.0(@opentelemetry/api@1.10.0)
-    optional: true
 
   '@rolldown/binding-android-arm-eabi@1.5.1':
     optional: true
@@ -2897,7 +2896,6 @@ snapshots:
   '@types/ws@8.18.2':
     dependencies:
       '@types/node': 26.6.12
-    optional: true
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     optional: true
@@ -4009,7 +4007,6 @@ snapshots:
     transitivePeerDependencies:
       - '@node-rs/xxhash'
       - '@opentelemetry/api'
-    optional: true
 
   remark-gfm@4.0.1:
     dependencies:
@@ -4235,8 +4232,7 @@ snapshots:
 
   undici-types@8.9.0: {}
 
-  undici@8.14.1:
-    optional: true
+  undici@8.14.1: {}
 
   unified@11.0.5:
     dependencies:
@@ -4333,8 +4329,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.23.4:
-    optional: true
+  ws@8.23.4: {}
 
   xtend@4.0.2: {}
 

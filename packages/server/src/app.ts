@@ -1,410 +1,318 @@
-import { AccessError, type People } from "@agent-access/client";
+/** The server over HTTP. */
+import { People } from "@agent-access/client/effect";
 import {
-  type Answer,
-  type ApiError,
-  type ApiKey,
-  type ClientConversation,
+  type Ask,
+  explain,
+  httpApp,
+  problemText,
+  reading,
+  route,
+  events as serverEvents,
+  usualRefusals,
+} from "@agent-kit/product/effect";
+import {
   type Conversation,
-  Effort,
-  type Engine,
-  HarnessError,
-  type Image,
-  ImageType,
-  isLogEvent,
-  type Me,
-  type Message,
-  type NewConnection,
-  type NewConversation,
-  type Offer,
-  type PageEnd,
-  type SavedConnection,
-  type SavedKey,
-  type Sent,
-  type Settings,
-  ToolAccess,
-} from "@levanify/harness-core";
-import { Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
-import { cors } from "hono/cors";
-import { streamSSE } from "hono/streaming";
-import { z } from "zod";
-import { ACTIONS, outcomeOf } from "./actions.ts";
-import {
-  asHarnessError,
-  mayOpen,
-  needPerson,
-  needScope,
-  ownerFor,
-  type Who,
-  whoAsks,
-} from "./people.ts";
-import { productsOf } from "./products.ts";
-import type { Vault } from "./vault.ts";
+  Invalid,
+  NotFound,
+  type PartFailed,
+  type Refused,
+} from "@levanify/harness-core/effect";
+import { Effect, Result, Schema, Stream } from "effect";
+import { type Asked, asking, type Needs } from "./asking.ts";
+import * as bodies from "./bodies.ts";
+import * as doing from "./endpoints.ts";
+import { ACTIONS, type Endpoint } from "./names.ts";
 
-export type AppOptions = {
-  kit?: string;
-  engine: Engine;
-  vault: Vault;
-  people: People;
+export type AppSetup = {
   /** Where people reach this server. */
-  origin: string;
+  readonly origin: string;
   /** Other origins whose pages may call it, with a token. */
-  origins?: readonly string[];
-  /** Rejects an address the gateway would not call, before it is saved. */
-  checkUrl(url: string): void;
+  readonly origins?: readonly string[] | undefined;
+  /** Use this Agent Access resource as the only MCP connection. */
+  readonly kit?: string | undefined;
 };
 
-/**
- * A schema for each field of `T`, so that a field added to the SDK does not compile until this file
- * says what HTTP lets in. The limits here are the server's own.
- */
-type Fields<T> = { [K in keyof T]-?: z.ZodType<T[K]> };
-const text = (max: number) => z.string().trim().min(1).max(max);
-const name = z
-  .string()
-  .regex(/^[a-z][a-z0-9-]{0,31}$/, "Use lowercase letters, digits and dashes.");
-
-const SettingsBody = z.strictObject({
-  title: text(200).exactOptional(),
-  instructions: z.string().max(50_000).exactOptional(),
-  tools: z.enum(ToolAccess.options).exactOptional(),
-  approval: z.enum(["ask", "auto"]).exactOptional(),
-  connections: z.array(name).max(50).nullable().exactOptional(),
-} satisfies Fields<Settings>);
-const MAX_IMAGES = 5;
-/** Of base64: 3.75 MB, the least that a provider takes. */
-const IMAGE_CHARS = 5_000_000;
-const magic: Record<ImageType, string> = {
-  "image/png": "iVBORw0KGgo",
-  "image/jpeg": "/9j/",
-  "image/webp": "UklGR",
+/** Every refusal in the form that `ApiError` says. */
+const refusals = {
+  ...usualRefusals,
+  tooLarge: new Invalid({ message: "This is too much at once. Send less." }),
+  notJson: new Invalid({ message: "The body must be JSON." }),
+  broken: {
+    ...{ _tag: "Broken", status: 500, code: "internal" },
+    message: "Something went wrong on the server.",
+  },
+  json: ({ code, message }: { code: string; message: string }) => ({ error: { code, message } }),
 };
-const ImageBody = z
-  .strictObject({
-    mediaType: z.enum(ImageType.options),
-    data: z.base64().max(IMAGE_CHARS, "An image may have 3.75 MB. Make it smaller."),
-  } satisfies Fields<Image>)
-  .refine(({ mediaType, data }) => data.startsWith(magic[mediaType]), "This is not such an image.");
-const MessageBody = z.strictObject({
-  text: z.string().max(500_000),
-  images: z.array(ImageBody).max(MAX_IMAGES).exactOptional(),
-  context: z.string().max(100_000).exactOptional(),
-  model: text(200),
-  effort: z.enum(Effort.options).exactOptional(),
-} satisfies Fields<Message>);
-const AnswerBody: z.ZodType<Answer> = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.literal("approval"),
-    decision: z.enum(["allow", "allow_always", "deny"]),
-  }),
-  z.strictObject({
-    type: z.literal("question"),
-    answers: z.record(z.string().max(200), z.array(z.string().max(10_000)).max(20)),
-  }),
-]);
-const apiKey = z
-  .string()
-  .trim()
-  .min(8)
-  .max(5_000)
-  .regex(/^[\x21-\x7e]+$/, "This key has a character that keys never have. Copy it again.");
-const KeyBody: z.ZodType<ApiKey> = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.enum(["anthropic", "openai", "gemini"]),
-    apiKey,
-    baseUrl: z.url().exactOptional(),
-  }),
-  z.strictObject({ type: z.literal("bedrock"), apiKey, region: text(40) }),
-]);
-const KeyType: z.ZodType<ApiKey["type"]> = z.enum(["anthropic", "openai", "gemini", "bedrock"]);
-const ConnectionBody = z.strictObject({
-  url: z.url(),
-  headers: z
-    .record(
-      z.string().regex(/^[\w-]+$/),
-      z
-        .string()
-        .max(10_000)
-        .regex(/^[\t\x20-\x7e]*$/, "A header has only plain letters, digits and signs."),
-    )
-    .exactOptional(),
-  trusted: z.boolean().exactOptional(),
-} satisfies Fields<NewConnection>);
-const NewBody = SettingsBody.extend({
-  organization: text(200).nullable().exactOptional(),
-} satisfies Pick<Fields<NewConversation>, "organization">);
-const ProductsQuery = z.strictObject({ return: z.url().exactOptional() });
-/** The last conversation of the page before. */
-const PageQuery = z.union([
-  z.strictObject({ updatedAt: z.string(), id: z.string() } satisfies Fields<PageEnd>),
-  z.strictObject({}).transform(() => undefined),
-]);
 
-/** Between two looks at whether somebody who follows a conversation still may. */
-const RECHECK_MS = 10_000;
-
-export function createApp(options: AppOptions) {
-  const { engine, vault, people, origin, origins = [], checkUrl } = options;
-  const app = new Hono<{ Variables: { who: Who; conversation: Conversation } }>();
-
-  app.onError((thrown, c) => {
-    const error = thrown instanceof AccessError ? asHarnessError(thrown) : thrown;
-    if (error instanceof HarnessError) {
-      return c.json(failure(error.code, error.message), error.status);
-    }
-    console.error(error);
-    return c.json(failure("internal", "Something went wrong on the server."), 500);
-  });
-  app.notFound((c) => c.json(failure("not_found", "There is nothing here."), 404));
-
-  // Two names: `/healthz` is what every product of Agent Kit has.
-  for (const path of ["/health", "/healthz"]) app.get(path, (c) => c.json({ ok: true }));
-  // Signing in and out, and what tells agents how to.
-  app.use(async (c, next) => (await people.handle(c.req.raw)) ?? next());
-  if (origins.length > 0) {
-    app.use(
-      "/v1/*",
-      cors({
-        origin: [...origins],
-        allowHeaders: ["authorization", "content-type", "last-event-id"],
-        allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-        maxAge: 600,
-      }),
-    );
-  }
-  const upTo = (maxSize: number) =>
-    bodyLimit({
-      maxSize,
-      onError() {
-        throw new HarnessError("invalid", "This is too much at once. Send less.");
-      },
-    });
-  const small = upTo(2_000_000);
-  const withImages = upTo(MAX_IMAGES * IMAGE_CHARS + 2_000_000);
-  app.use("/v1/*", (c, next) =>
-    c.req.path.endsWith("/messages") ? withImages(c, next) : small(c, next),
-  );
-  app.use("/v1/*", async (c, next) => {
-    c.set("who", await whoAsks(people, origin, c.req.raw));
-    c.header("cache-control", "no-store");
-    await next();
-  });
-  // Every call of an agent passes here, so every one is reported, however it ended. Each route has its
-  // name from the start: in an app with a Hono of its own, nothing can ask later which route it was.
-  for (const [route, action] of Object.entries(ACTIONS)) {
-    const [method = "", path = ""] = route.split(" ");
-    app.on(method, path, async (c, next) => {
-      const started = performance.now();
-      await next();
-      const who = c.get("who");
-      if (!("agent" in who)) return;
-      people.record(who, {
-        ...{ action, outcome: outcomeOf(c.res.status), ms: performance.now() - started },
-        // Only of one that was there. What was asked for may be anything.
-        item: c.get("conversation")?.id,
-      });
-    });
-  }
-  app.use("/v1/*", async (c, next) => {
-    needScope(c.get("who"), c.req.raw);
-    await next();
-  });
-  app.use("/v1/:own{keys|connections|products}/*", async (c, next) => {
-    needPerson(c.get("who"));
-    await next();
-  });
-  // Also matches the bare "/v1/conversations/:id".
-  app.use("/v1/conversations/:id/*", async (c, next) => {
-    const conversation = await engine.getConversation(c.req.param("id"));
-    // Someone else's conversation looks like one that does not exist.
-    if (!mayOpen(c.get("who"), conversation)) {
-      throw new HarnessError("not_found", "There is no such conversation.");
-    }
-    c.set("conversation", conversation);
-    await next();
-  });
-
-  app.get("/v1/me", (c) => {
-    const { person, organizations } = c.get("who");
-    return c.json({
-      person: { id: person.id, name: person.name },
-      organizations: organizations.map(({ id, name }) => ({ id, name })),
-      alone: people.kind === "me",
-    } satisfies Me);
-  });
-  app.get("/v1/products", async (c) => {
-    const { return: returnTo = origin } = parse(ProductsQuery, c.req.query());
-    return c.json({
-      products: await productsOf(people, c.get("who").person.id, returnTo, options.kit),
-    });
-  });
-
-  app.get("/v1/models", async (c) =>
-    c.json({ models: engine.models, tools: engine.tools } satisfies Offer),
-  );
-
-  app.get("/v1/keys", async (c) => {
-    const keys = await vault.keys(c.get("who").person.id);
-    return c.json({
-      keys: keys.map(
-        (key): SavedKey => ({
-          type: key.type,
-          hint: key.apiKey.slice(-4),
-          ...("baseUrl" in key && key.baseUrl && { baseUrl: key.baseUrl }),
-          ...("region" in key && { region: key.region }),
-        }),
-      ),
-    });
-  });
-  app.put("/v1/keys", async (c) => {
-    const key = await read(c.req.raw, KeyBody);
-    if ("baseUrl" in key && key.baseUrl) checkUrl(key.baseUrl);
-    await vault.putKey(c.get("who").person.id, key);
-    return c.body(null, 204);
-  });
-  app.delete("/v1/keys/:type", async (c) => {
-    await vault.removeKey(c.get("who").person.id, parse(KeyType, c.req.param("type")));
-    return c.body(null, 204);
-  });
-
-  app.get("/v1/connections", async (c) => {
-    const connections = await vault.connections(c.get("who").person.id);
-    return c.json({
-      connections: connections.map(
-        ({ name, url, headers, trusted }): SavedConnection => ({
-          name,
-          url,
-          headers: Object.keys(headers ?? {}),
-          trusted: trusted ?? false,
-        }),
-      ),
-    });
-  });
-  app.put("/v1/connections/:name", async (c) => {
-    if (options.kit)
-      throw new HarnessError("forbidden", "This server uses Agent Kit. Connect it under Products.");
-    const connection = await read(c.req.raw, ConnectionBody);
-    checkUrl(connection.url);
-    await vault.putConnection(c.get("who").person.id, {
-      name: parse(name, c.req.param("name")),
-      ...connection,
-    });
-    return c.body(null, 204);
-  });
-  app.delete("/v1/connections/:name", async (c) => {
-    await vault.removeConnection(c.get("who").person.id, parse(name, c.req.param("name")));
-    return c.body(null, 204);
-  });
-
-  app.get("/v1/conversations", async (c) => {
-    const after = parse(PageQuery, c.req.query());
-    const page = await engine.listConversations(c.get("who").principals, after);
-    return c.json({ conversations: page.map(shown) });
-  });
-  app.post("/v1/conversations", async (c) => {
-    const { organization, ...settings } = await read(c.req.raw, NewBody);
-    const owner = ownerFor(c.get("who"), organization);
-    if (options.kit && settings.connections === undefined) settings.connections = ["agent-kit"];
-    const made = await engine.createConversation(owner, settings);
-    c.set("conversation", made);
-    return c.json(shown(made), 201);
-  });
-  app.get("/v1/conversations/:id", (c) => c.json(shown(c.get("conversation"))));
-  app.patch("/v1/conversations/:id", async (c) => {
-    const settings = await read(c.req.raw, SettingsBody);
-    return c.json(shown(await engine.updateConversation(c.get("conversation").id, settings)));
-  });
-  app.delete("/v1/conversations/:id", async (c) => {
-    needPerson(c.get("who"));
-    await engine.deleteConversation(c.get("conversation").id);
-    return c.body(null, 204);
-  });
-
-  app.post("/v1/conversations/:id/messages", async (c) =>
-    c.json(
-      (await engine.send(
-        c.get("conversation").id,
-        await read(c.req.raw, MessageBody),
-      )) satisfies Sent,
-      202,
+const parse = <T, E>(shape: Schema.Codec<T, E>, value: unknown) =>
+  Effect.fromResult(
+    Result.mapError(
+      Schema.decodeUnknownResult(shape, reading)(value),
+      (error) => new Invalid({ message: problemText(explain(error)) }),
     ),
   );
-  app.get("/v1/conversations/:id/images/:image", async (c) => {
-    const { mediaType, data } = await engine.image(c.get("conversation").id, c.req.param("image"));
-    return c.body(Buffer.from(data, "base64"), 200, {
-      "content-type": mediaType,
-      "x-content-type-options": "nosniff",
-    });
-  });
-  app.post("/v1/conversations/:id/interrupt", async (c) => {
-    await engine.interrupt(c.get("conversation").id);
-    return c.body(null, 204);
-  });
-  app.post("/v1/conversations/:id/requests/:request", async (c) => {
-    await engine.answer(
-      c.get("conversation").id,
-      c.req.param("request"),
-      await read(c.req.raw, AnswerBody),
-    );
-    return c.body(null, 204);
-  });
+const Json = Schema.fromJsonString(Schema.Unknown);
+const read = <T, E>(ask: Ask, shape: Schema.Codec<T, E>) =>
+  Effect.flatMap(
+    // Too much, or not read: both are ours.
+    Effect.mapError(ask.text, ({ message }) => new Invalid({ message })),
+    (text) =>
+      Result.match(Schema.decodeUnknownResult(Json)(text), {
+        onFailure: () => Effect.fail(refusals.notJson),
+        onSuccess: (body) => parse(shape, body),
+      }),
+  );
+/** Where somebody who follows a conversation was, as browsers and our client say it. */
+const afterOf = ({ header, query }: Ask) => {
+  const after = Number(header("last-event-id") ?? query.after ?? 0);
+  return Number.isSafeInteger(after) && after >= 0
+    ? Effect.succeed(after)
+    : new Invalid({ message: "`after` must be the number of an event." });
+};
+const nothing = () => new Response(null, { status: 204 });
 
-  app.get("/v1/conversations/:id/events", (c) => {
-    const after = parse(
-      z.coerce.number().int().min(0),
-      c.req.header("last-event-id") ?? c.req.query("after") ?? 0,
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+/** Pages of other places that may call this server: what their browsers ask first, and what they want to hear. */
+const forOthers = (origins: readonly string[]) => {
+  const isOurs = (request: Request) =>
+    origins.length > 0 && new URL(request.url).pathname.startsWith("/v1/");
+  const allowed = (request: Request) => {
+    const from = request.headers.get("origin") ?? "";
+    return origins.includes(from) ? { "access-control-allow-origin": from } : {};
+  };
+  return {
+    preflight: (request: Request) =>
+      request.method === "OPTIONS" && isOurs(request)
+        ? new Response(null, {
+            status: 204,
+            headers: {
+              ...allowed(request),
+              "access-control-max-age": "600",
+              "access-control-allow-methods": METHODS.join(","),
+              "access-control-allow-headers": "authorization,content-type,last-event-id",
+              vary: "Origin, Access-Control-Request-Headers",
+            },
+          })
+        : null,
+    after(response: Response, request: Request) {
+      if (request.method === "OPTIONS" || !isOurs(request)) return response;
+      for (const [name, value] of Object.entries(allowed(request)))
+        response.headers.set(name, value);
+      response.headers.append("vary", "Origin");
+      return response;
+    },
+  };
+};
+
+/** Signing in and out, what tells agents how to, and what browsers ask before they call from elsewhere. */
+export const firstAnswer =
+  ({ origins = [] }: AppSetup) =>
+  (request: Request) =>
+    Effect.flatMap(People, (people) =>
+      Effect.map(people.handle(request), (page) => page ?? forOthers(origins).preflight(request)),
     );
-    c.header("x-accel-buffering", "no");
-    return streamSSE(c, async (stream) => {
-      const gone = new AbortController();
-      stream.onAbort(() => gone.abort());
-      // Proxies close connections that say nothing.
-      const beat = setInterval(() => void stream.write(": \n\n"), 15_000);
-      // It was allowed when it began. Whoever may not see it any more is cut off, and told when they
-      // connect again.
-      const check = setInterval(async () => {
-        try {
-          const who = await whoAsks(people, origin, c.req.raw);
-          needScope(who, c.req.raw);
-          if (!mayOpen(who, c.get("conversation"))) gone.abort();
-        } catch {
-          gone.abort();
-        }
-      }, RECHECK_MS);
-      try {
-        for await (const event of engine.events(c.get("conversation").id, after, gone.signal)) {
-          await stream.writeSSE({
-            data: JSON.stringify(event),
-            ...(isLogEvent(event) && { id: String(event.seq) }),
+
+export function harnessApp(setup: AppSetup) {
+  const { origin, origins = [], kit } = setup;
+  const before = firstAnswer(setup);
+  const others = forOthers(origins);
+
+  type Fails = Refused | PartFailed;
+  const split = (endpoint: Endpoint) => {
+    const at = endpoint.indexOf(" ");
+    const method = METHODS.find((one) => one === endpoint.slice(0, at)) ?? "GET";
+    return { method, path: `/${endpoint.slice(at + 2)}` as const };
+  };
+  const at = <R>(
+    endpoint: Endpoint,
+    work: (asked: Asked, ask: Ask) => Effect.Effect<Response, Fails, R>,
+    { person, maxBytes = bodies.SMALL }: Omit<Needs, "conversation"> & { maxBytes?: number } = {},
+  ) => {
+    const { method, path } = split(endpoint);
+    const handler = (ask: Ask) => {
+      const needs = {
+        ...(person && { person }),
+        ...(path.includes("/:id") && { conversation: ask.params.id ?? "" }),
+      };
+      const about = { origin, action: ACTIONS[endpoint], needs };
+      return Effect.catchTag(
+        asking(ask.request, about, (asked) => work(asked, ask)),
+        // What broke is for the log, and nothing of it for who asked.
+        "PartFailed",
+        ({ cause }) => Effect.die(cause),
+      );
+    };
+    return route(method, path, handler, { maxBytes });
+  };
+  /** About a conversation that whoever asks may open. */
+  const within = <R>(
+    endpoint: Endpoint,
+    work: (conversation: Conversation, ask: Ask) => Effect.Effect<Response, Fails, R>,
+    options?: Parameters<typeof at>[2],
+  ) =>
+    at(
+      endpoint,
+      ({ conversation }, ask) =>
+        conversation
+          ? work(conversation, ask)
+          : Effect.die(new Error(`${endpoint} is about no conversation.`)),
+      options,
+    );
+  const inPerson = { person: true } as const;
+  const json =
+    (status = 200) =>
+    (body: unknown) =>
+      Response.json(body, { status });
+
+  return httpApp({
+    // Two names: `/healthz` is what every product of Agent Kit has.
+    open: (["/health", "/healthz"] as const).map((path) =>
+      route("GET", path, () => Effect.succeed(Response.json({ ok: true }))),
+    ),
+    before: ({ request }: Ask) => before(request),
+    routes: [
+      at("GET /v1/me", (asked) => Effect.map(doing.me(asked), json())),
+      at("GET /v1/models", () => Effect.map(doing.offer, json())),
+      at(
+        "GET /v1/products",
+        Effect.fnUntraced(function* (asked, { query }) {
+          const { return: returnTo = origin } = yield* parse(bodies.ProductsQuery, query);
+          return Response.json({ products: yield* doing.products(asked, returnTo, kit) });
+        }),
+        inPerson,
+      ),
+      at(
+        "GET /v1/keys",
+        (asked) => Effect.map(doing.keys(asked), (keys) => Response.json({ keys })),
+        inPerson,
+      ),
+      at(
+        "PUT /v1/keys",
+        Effect.fnUntraced(function* (asked, ask) {
+          yield* doing.putKey(asked, yield* read(ask, bodies.KeyBody));
+          return nothing();
+        }),
+        inPerson,
+      ),
+      at(
+        "DELETE /v1/keys/:type",
+        Effect.fnUntraced(function* (asked, { params }) {
+          yield* doing.removeKey(asked, yield* parse(bodies.KeyType, params.type));
+          return nothing();
+        }),
+        inPerson,
+      ),
+      at(
+        "GET /v1/connections",
+        (asked) =>
+          Effect.map(doing.connections(asked), (connections) => Response.json({ connections })),
+        inPerson,
+      ),
+      at(
+        "PUT /v1/connections/:name",
+        Effect.fnUntraced(function* (asked, ask) {
+          yield* doing.mayConnect(kit);
+          const connection = yield* read(ask, bodies.ConnectionBody);
+          yield* doing.checkConnection(connection);
+          const name = yield* parse(bodies.Name, ask.params.name);
+          yield* doing.putConnection(asked, name, connection);
+          return nothing();
+        }),
+        inPerson,
+      ),
+      at(
+        "DELETE /v1/connections/:name",
+        Effect.fnUntraced(function* (asked, { params }) {
+          yield* doing.removeConnection(asked, yield* parse(bodies.Name, params.name));
+          return nothing();
+        }),
+        inPerson,
+      ),
+
+      at(
+        "GET /v1/conversations",
+        Effect.fnUntraced(function* (asked, { query }) {
+          const after = Object.keys(query).length
+            ? yield* parse(bodies.PageQuery, query)
+            : undefined;
+          return Response.json({ conversations: yield* doing.conversations(asked, after) });
+        }),
+      ),
+      at(
+        "POST /v1/conversations",
+        Effect.fnUntraced(function* (asked, ask) {
+          const given = yield* read(ask, bodies.NewBody);
+          return json(201)(yield* doing.createConversation(asked, given, kit));
+        }),
+      ),
+      within("GET /v1/conversations/:id", (conversation) =>
+        Effect.map(doing.readConversation(conversation), json()),
+      ),
+      within(
+        "PATCH /v1/conversations/:id",
+        Effect.fnUntraced(function* (conversation, ask) {
+          const settings = yield* read(ask, bodies.SettingsBody);
+          return Response.json(yield* doing.updateConversation(conversation, settings));
+        }),
+      ),
+      within(
+        "DELETE /v1/conversations/:id",
+        (conversation) => Effect.map(doing.deleteConversation(conversation), nothing),
+        inPerson,
+      ),
+      within(
+        "POST /v1/conversations/:id/messages",
+        Effect.fnUntraced(function* (conversation, ask) {
+          const message = yield* read(ask, bodies.MessageBody);
+          return json(202)(yield* doing.send(conversation, message));
+        }),
+        { maxBytes: bodies.WITH_IMAGES },
+      ),
+      within("GET /v1/conversations/:id/images/:image", (conversation, { params }) =>
+        Effect.map(
+          doing.image(conversation, params.image ?? ""),
+          ({ mediaType, data }) =>
+            new Response(Buffer.from(data, "base64"), {
+              headers: { "content-type": mediaType, "x-content-type-options": "nosniff" },
+            }),
+        ),
+      ),
+      within("POST /v1/conversations/:id/interrupt", (conversation) =>
+        Effect.map(doing.interrupt(conversation), nothing),
+      ),
+      within(
+        "POST /v1/conversations/:id/requests/:request",
+        Effect.fnUntraced(function* (conversation, ask) {
+          const answer = yield* read(ask, bodies.AnswerBody);
+          yield* doing.answer(conversation, ask.params.request ?? "", answer);
+          return nothing();
+        }),
+      ),
+      within(
+        "GET /v1/conversations/:id/events",
+        Effect.fnUntraced(function* (conversation, ask) {
+          const after = yield* afterOf(ask);
+          const { request } = ask;
+          const { events, shut } = yield* doing.follow(conversation, after, { origin, request });
+          const told = events.pipe(
+            Stream.interruptWhen(shut),
+            Stream.catchTag("PartFailed", (error) =>
+              Stream.fromEffectDrain(
+                Effect.logError("The events of a conversation could not be read.", error.cause),
+              ),
+            ),
+          );
+          // Proxies close connections that say nothing.
+          return yield* serverEvents(told, {
+            beat: "15 seconds",
+            headers: { "x-accel-buffering": "no" },
           });
-        }
-      } finally {
-        clearInterval(beat);
-        clearInterval(check);
-      }
-    });
+        }),
+      ),
+    ],
+    headers: { "cache-control": "no-store" },
+    after: (response, { request }) => others.after(response, request),
+    missing: () => new NotFound({ message: "There is nothing here." }),
+    refusals,
   });
-
-  return app;
-}
-
-const failure = (code: ApiError["error"]["code"], message: string): ApiError => ({
-  error: { code, message },
-});
-
-function shown({ owner: _, person: __, ...conversation }: Conversation): ClientConversation {
-  return conversation;
-}
-
-async function read<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
-  const body = await request.json().catch(() => {
-    throw new HarnessError("invalid", "The body must be JSON.");
-  });
-  return parse(schema, body);
-}
-
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
-  if (!result.success) throw new HarnessError("invalid", z.prettifyError(result.error));
-  return result.data;
 }
