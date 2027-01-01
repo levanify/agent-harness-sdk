@@ -105,6 +105,48 @@ it("ends a request, and sends none afterwards", async () => {
   expect(asked()).toBe(1);
 });
 
+it("does not give what arrives as it is ended", async () => {
+  const stop = new AbortController();
+  let arrive = () => {};
+  // One that does not obey its signal.
+  const fetch = async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          arrive = () => controller.enqueue(new TextEncoder().encode(line(1)));
+        },
+      }),
+    );
+  const client = createHarnessClient({ baseUrl: "http://server", fetch, signal: stop.signal });
+  const told: unknown[] = [];
+  const reading = (async () => {
+    for await (const event of client.events("c")) told.push(event);
+  })();
+  await settle();
+  arrive();
+  stop.abort();
+  await reading;
+  expect(told).toEqual([]);
+});
+
+it("does not wait for a token that never comes", async () => {
+  const stop = new AbortController();
+  const { options, asked } = optionsOf("open", stop.signal);
+  const client = createHarnessClient({ ...options, token: () => new Promise(() => {}) });
+  let over = false;
+  const asking = expect(client.me()).rejects.toMatchObject({ name: "AbortError" });
+  const reading = (async () => {
+    for await (const _ of client.events("c"));
+    over = true;
+  })();
+  await settle();
+  stop.abort();
+  await settle();
+  expect(over).toBe(true);
+  await Promise.all([asking, reading]);
+  expect(asked()).toBe(0);
+});
+
 it("ends a request and a stream of the client for Effect", async () => {
   const stop = new AbortController();
   const silent = optionsOf("silent", stop.signal);
