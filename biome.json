@@ -159,7 +159,6 @@
     },
     {
       "includes": [
-        "packages/harnesses/src/process.ts",
         "packages/harnesses/src/programs.ts",
         "packages/harnesses/src/sandbox/docker.ts"
       ],
@@ -186,10 +185,7 @@
       }
     },
     {
-      "includes": [
-        "packages/harnesses/src/process.ts",
-        "packages/harnesses/src/install-antigravity.ts"
-      ],
+      "includes": ["packages/harnesses/src/install-antigravity.ts"],
       "linter": {
         "rules": {
           "style": {

@@ -116,7 +116,9 @@ export const live = (setup: ServerSetup) =>
       const { sandbox, models, limits } = setup;
       const harnesses =
         setup.harnesses ??
-        (sandbox ? HarnessId.literals.map((id) => sandboxedHarness(id, sandbox)) : harnessesHere());
+        (sandbox
+          ? HarnessId.literals.map((id) => sandboxedHarness(id, sandbox))
+          : yield* harnessesHere);
       // A little longer than any turn, so that nobody else can spend what it still needs.
       const minutes = Math.ceil((limits?.turnMs ?? 60 * 60_000) / 60_000) + 5;
       const tools =

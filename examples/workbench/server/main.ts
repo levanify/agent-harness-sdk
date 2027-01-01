@@ -2,15 +2,14 @@
  * One app on all five SDKs. Starts its own Office, Sites, Memory and Brain, runs the harness server
  * inside, and serves the page. Everything listens on this machine only and is kept in `.data`.
  */
-import http from "node:http";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
-import { getRequestListener } from "@hono/node-server";
+import { json } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createHarnessClient } from "@levanify/harness-client";
 import { Message } from "@levanify/harness-core";
 import { createHarnessServer } from "@levanify/harness-server";
 import react from "@vitejs/plugin-react";
-import { Hono } from "hono";
-import { streamSSE } from "hono/streaming";
 import { createServer as createVite } from "vite";
 import { listBrain, openInBrain, startBrain } from "./brain.ts";
 import { people, tokenFor } from "./host.ts";
@@ -40,17 +39,9 @@ const harness = await createHarnessServer({
 });
 
 const client = createHarnessClient({ baseUrl: address("app"), token: () => tokenFor("app") });
-const app = new Hono();
-app.onError((error, c) => c.json({ error: { message: error.message } }, 502));
-
-/** Where your app would look at who is signed in. */
-app.post("/api/office-token", async (c) => c.text(await tokenFor("office")));
-app.post("/api/harness-token", async (c) => c.text(await tokenFor("app")));
-
 /** Messages pass through here, so that Memory can add what it knows and hear what was said. */
-app.post("/api/conversations/:id/messages", async (c) => {
-  const id = c.req.param("id");
-  const message = Message.parse(await c.req.json());
+async function send(id: string, given: unknown) {
+  const message = Message.parse(given);
   const chat = memoryOf(id);
   const context = [await chat.context(message.text), message.context].filter(Boolean).join("\n\n");
   const { turnId } = await client.send(id, {
@@ -58,8 +49,8 @@ app.post("/api/conversations/:id/messages", async (c) => {
     ...(context && { context }),
   });
   void remember(id, turnId, message.text).catch((error) => console.error("Memory:", error));
-  return c.json({ turnId });
-});
+  return { turnId };
+}
 
 async function remember(id: string, turnId: string, user: string): Promise<void> {
   const said: string[] = [];
@@ -78,34 +69,65 @@ async function remember(id: string, turnId: string, user: string): Promise<void>
     await memoryOf(id).save({ user, assistant: said.join("\n\n"), turn: turnId });
 }
 
-app.get("/api/brain/:id", async (c) => c.json(await openInBrain(c.req.param("id"))));
-
 /** What is in Sites, Memory and Brain, whenever it changes. Office tells the page itself. */
-app.get("/api/changes", (c) =>
-  streamSSE(c, async (stream) => {
-    let last = "";
-    while (!stream.aborted) {
-      const [sites, facts, brain] = await Promise.all([listSites(), listFacts(), listBrain()]);
-      const now = JSON.stringify({ sites, facts, ...brain });
-      if (now !== last) await stream.writeSSE({ data: now });
-      last = now;
-      await stream.sleep(2_000);
-    }
-  }),
-);
-app.route("/", harness.app);
+async function tellChanges(response: ServerResponse): Promise<void> {
+  response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+  let last = "";
+  while (!response.closed) {
+    const [sites, facts, brain] = await Promise.all([listSites(), listFacts(), listBrain()]);
+    const now = JSON.stringify({ sites, facts, ...brain });
+    if (now !== last) response.write(`data: ${now}\n\n`);
+    last = now;
+    await sleep(2_000);
+  }
+}
 
+/** What the page asks of this app itself. */
+async function answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const { pathname } = new URL(request.url ?? "/", address("app"));
+  const [, , what, id = "", part] = pathname.split("/").map(decodeURIComponent);
+  const say = (body: unknown) =>
+    response.setHeader("content-type", "application/json").end(JSON.stringify(body));
+  switch (`${request.method} ${what}${part ? `/${part}` : ""}`) {
+    // Where your app would look at who is signed in.
+    case "POST office-token":
+      response.end(await tokenFor("office"));
+      return;
+    case "POST harness-token":
+      response.end(await tokenFor("app"));
+      return;
+    case "POST conversations/messages":
+      say(await send(id, await json(request)));
+      return;
+    case "GET brain":
+      say(await openInBrain(id));
+      return;
+    case "GET changes":
+      return tellChanges(response);
+    default:
+      response.writeHead(404).end();
+  }
+}
+
+const inside = await harness.listen(0);
 const vite = await createVite({
   configFile: false,
   root: join(root, "web"),
   plugins: [react()],
   resolve: { dedupe: ["react", "react-dom"] },
-  server: { middlewareMode: true, fs: { allow: [join(root, "../..")] }, hmr: { port: 5187 } },
+  server: {
+    middlewareMode: true,
+    fs: { allow: [join(root, "../..")] },
+    hmr: { port: 5187 },
+    proxy: { "/v1": `http://127.0.0.1:${inside.port}` },
+  },
 });
-const answer = getRequestListener(app.fetch);
 const server = http.createServer((request, response) => {
-  if (/^\/(api|v1)\//.test(request.url ?? "")) return void answer(request, response);
-  vite.middlewares(request, response);
+  if (!request.url?.startsWith("/api/")) return vite.middlewares(request, response);
+  answer(request, response).catch((error: Error) => {
+    if (!response.headersSent) response.writeHead(502, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: { message: error.message } }));
+  });
 });
 await new Promise<void>((done) => server.listen(ports.app, "127.0.0.1", done));
 

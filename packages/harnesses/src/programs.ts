@@ -61,7 +61,7 @@ type Wanted = {
   env: Record<string, string>;
 };
 /** In its own process group, so that the commands it starts end with it. Whoever calls this ends it. */
-function spawnProgram({ command, args, cwd, env }: Wanted) {
+export function spawnProgram({ command, args, cwd, env }: Wanted) {
   const child = spawn(command, args, {
     ...{ cwd, env, detached: true },
     stdio: ["pipe", "pipe", "pipe"],
@@ -79,7 +79,7 @@ function spawnProgram({ command, args, cwd, env }: Wanted) {
 type Spawned = ReturnType<typeof spawnProgram>;
 
 /** Its stdin closes, it has a moment to save its state, and then the whole group is ended. */
-const endProgram = Effect.fnUntraced(function* ({ child, ended, guard }: Spawned) {
+export const endProgram = Effect.fnUntraced(function* ({ child, ended, guard }: Spawned) {
   const gone = Effect.timeoutOption(Deferred.await(ended), HALF);
   child.stdin.end();
   if ((yield* gone)._tag === "None") {
@@ -91,7 +91,7 @@ const endProgram = Effect.fnUntraced(function* ({ child, ended, guard }: Spawned
   guard.end();
 });
 /** Without its guard it still ends with the server whenever the server ends in order. */
-const watchGuard = ({ guard }: Spawned) =>
+export const watchGuard = ({ guard }: Spawned) =>
   Effect.flatMap(Deferred.await(guard.missing), (error) =>
     Effect.logError("A program has no guard.", error),
   );

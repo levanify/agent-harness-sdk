@@ -211,10 +211,5 @@
       "holds": "commands for who works on this"
     }
   ],
-  "old": [
-    "packages/harnesses/src/claude.ts",
-    "packages/harnesses/src/process.ts",
-    "packages/harnesses/src/registry.ts",
-    "packages/harnesses/src/sandbox/sandboxed.ts"
-  ]
+  "old": []
 }

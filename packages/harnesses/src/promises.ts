@@ -11,6 +11,7 @@ import {
 } from "@levanify/harness-core/effect";
 import { Effect, Exit, Result, Scope } from "effect";
 import { type AntigravityOptions, makeAntigravity } from "./antigravity.ts";
+import { makeClaude } from "./claude.ts";
 import { type CodexOptions, makeCodex } from "./codex.ts";
 import { makeLocalFolders } from "./folders.ts";
 import { type GatewayOptions, makeGateway } from "./gateway.ts";
@@ -48,11 +49,12 @@ export const localFolders = (root: string): Folders => promisedFolders(makeLocal
 
 export const antigravityHarness = (options?: AntigravityOptions): Harness =>
   promisedHarness(makeAntigravity(options));
+export const claudeHarness = (): Harness => promisedHarness(makeClaude());
 export const codexHarness = (options?: CodexOptions): Harness =>
   promisedHarness(makeCodex(options));
 
 /** What this machine can run. */
-export const localHarnesses = (): Harness[] => harnessesHere().map(promisedHarness);
+export const localHarnesses = (): Harness[] => Effect.runSync(harnessesHere).map(promisedHarness);
 
 /**
  * Anywhere that can run the worker image and keep its stdin and stdout open: Docker here, a hosted
