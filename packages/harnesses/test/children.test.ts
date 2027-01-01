@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +12,8 @@ import { localFolders } from "../src/index.ts";
 
 type Behaviour = "usual" | "stubborn" | "refuses" | "crashes" | "silent";
 
+const program = fileURLToPath(new URL("./stand-in.ts", import.meta.url));
+
 let root: string;
 let engine: Engine;
 let id: string;
@@ -17,7 +21,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "harness-children-"));
   const folders = localFolders(root);
   engine = new Engine({
-    harnesses: [agyHarness(fileURLToPath(new URL("./stand-in.ts", import.meta.url)))],
+    harnesses: [agyHarness(program)],
     store: memoryStore(),
     folders,
     gateway: {
@@ -36,17 +40,17 @@ beforeEach(async () => {
 afterEach(async () => {
   await engine.close();
   // Only what a failed test left.
-  for (const pid of await alive()) process.kill(pid, "SIGKILL");
+  for (const pid of [...(await alive()), ...(await alive("one"))]) process.kill(pid, "SIGKILL");
   await rm(root, { recursive: true, force: true });
 });
 
 const behaves = (how: Behaviour) => writeFile(join(root, id, "behaviour"), how);
 /** The program and the command that it started. */
-const pids = async (): Promise<number[]> =>
-  JSON.parse(await readFile(join(root, id, "pids"), "utf8").catch(() => "[]"));
+const pids = async (conversation = id): Promise<number[]> =>
+  JSON.parse(await readFile(join(root, conversation, "pids"), "utf8").catch(() => "[]"));
 /** A program that was ended is there for a moment more, until the system has seen it. */
-const alive = async () =>
-  (await pids()).filter((pid) => {
+const alive = async (conversation = id) =>
+  (await pids(conversation)).filter((pid) => {
     try {
       return process.kill(pid, 0);
     } catch {
@@ -73,7 +77,7 @@ it.each(["usual", "stubborn"] as const)(
     // It waits for the next message.
     expect(await alive()).toHaveLength(2);
     await engine.close();
-    await expect.poll(alive).toEqual([]);
+    await expect.poll(() => alive()).toEqual([]);
   },
 );
 
@@ -85,7 +89,7 @@ it("keeps the program after a cancelled turn, and ends it with its commands when
   expect(await result()).toEqual({ status: "interrupted" });
   expect(await alive()).toHaveLength(2);
   await engine.deleteConversation(id);
-  await expect.poll(alive).toEqual([]);
+  await expect.poll(() => alive()).toEqual([]);
 });
 
 it("ends a program that does not stop its turn when asked", async () => {
@@ -94,7 +98,7 @@ it("ends a program that does not stop its turn when asked", async () => {
   await speaks();
   await engine.interrupt(id);
   expect(await result()).toEqual({ status: "interrupted" });
-  await expect.poll(alive).toEqual([]);
+  await expect.poll(() => alive()).toEqual([]);
 });
 
 it.each(["refuses", "crashes"] as const)("leaves nothing of a start that %s", async (how) => {
@@ -102,7 +106,7 @@ it.each(["refuses", "crashes"] as const)("leaves nothing of a start that %s", as
   await send("hello");
   expect(await result()).toMatchObject({ status: "failed", code: "harness" });
   expect(await pids()).toHaveLength(2);
-  await expect.poll(alive).toEqual([]);
+  await expect.poll(() => alive()).toEqual([]);
   // What failed is not kept: the next message starts it again.
   await behaves("usual");
   await engine.idle(id);
@@ -116,9 +120,25 @@ it.each(["refuses", "crashes"] as const)("leaves nothing of a start that %s", as
 it("leaves nothing of a start that is stopped before it is done", async () => {
   await behaves("silent");
   await send("hello");
-  await expect.poll(pids).toHaveLength(2);
+  await expect.poll(() => pids()).toHaveLength(2);
   await engine.interrupt(id);
   expect(await result()).toEqual({ status: "interrupted" });
   await engine.close();
-  await expect.poll(alive).toEqual([]);
+  await expect.poll(() => alive()).toEqual([]);
 });
+
+it.each(["usual", "stubborn"] as const)(
+  "leaves neither a %s program nor its commands behind when the server is killed",
+  async (how) => {
+    await localFolders(root).open("one", "antigravity");
+    await writeFile(join(root, "one", "behaviour"), how);
+    const script = fileURLToPath(new URL("./parent.ts", import.meta.url));
+    const server = spawn(process.execPath, [script, root, program], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    await once(server.stdout, "data");
+    expect(await alive("one")).toHaveLength(2);
+    server.kill("SIGKILL");
+    await expect.poll(() => alive("one"), { timeout: 10_000 }).toEqual([]);
+  },
+);
