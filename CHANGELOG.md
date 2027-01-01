@@ -3,7 +3,8 @@
 - **Stop** during the start of an agent's program ends that program too. Before, one that gave no answer went on running with its commands, even after the server had closed.
 - When the server is killed, the agents' programs and the commands that they started end within a few seconds. Before, such a command went on.
 - Each package has an entry for programs on Effect 4, such as `@levanify/harness-client/effect`: failures are values with a type, events are a stream, and closing a scope ends what was started in it. The entries with promises keep their names and arguments.
-- `createHarnessClient` takes a `signal` that ends all its requests.
+- `createHarnessClient` takes a `signal` that ends all its requests and streams, also those with a signal of their own.
+- The signal that you give to `events` ends the stream at once, also between two tries to connect. Before, that took up to ten seconds.
 
 **What breaks**
 

@@ -26,7 +26,7 @@ export type ClientOptions = {
    */
   token?: string | (() => Promise<string>);
   fetch?: typeof fetch;
-  /** Ends every request of this client. */
+  /** Ends every request and every stream of this client. */
   signal?: AbortSignal;
 };
 
@@ -41,6 +41,10 @@ export class HarnessClientError extends Error {
   }
 }
 
+/** Aborted as soon as one of them is. */
+export const either = (one: AbortSignal | undefined, other: AbortSignal | undefined) =>
+  one && other ? AbortSignal.any([one, other]) : (one ?? other);
+
 /** The server says something every 15 seconds. Without that, the connection is dead. */
 const SILENT_MS = 45_000;
 
@@ -48,12 +52,13 @@ export function createHarnessClient(options: ClientOptions) {
   const base = options.baseUrl.replace(/\/$/, "");
   const send = options.fetch ?? fetch;
 
-  const call = async (method: string, path: string, body?: unknown, init?: RequestInit) => {
+  const call = async (method: string, path: string, body?: unknown, signal = options.signal) => {
+    signal?.throwIfAborted();
     const given = options.token;
     const token = typeof given === "function" ? await given() : given;
+    signal?.throwIfAborted();
     const response = await send(`${base}/v1${path}`, {
-      ...(options.signal && { signal: options.signal }),
-      ...init,
+      ...(signal && { signal }),
       method,
       headers: {
         ...(token && { authorization: `Bearer ${token}` }),
@@ -119,24 +124,28 @@ export function createHarnessClient(options: ClientOptions) {
       (await call("GET", `${one(id)}/images/${encodeURIComponent(imageId)}`)).blob(),
     interrupt: (id: string) => done("POST", `${one(id)}/interrupt`),
 
-    /** Everything after `after`, then live. Reconnects by itself, without gaps or repeats. */
+    /**
+     * Everything after `after`, then live. Reconnects by itself, without gaps or repeats. Ends with its
+     * `signal`, or with the one of the client.
+     */
     async *events(
       id: string,
-      { after = 0, signal }: { after?: number; signal?: AbortSignal } = {},
+      { after = 0, signal: own }: { after?: number; signal?: AbortSignal } = {},
     ): AsyncGenerator<HarnessEvent> {
+      const signal = either(options.signal, own);
       let seen = after;
       let failures = 0;
       let refused = false;
       while (!signal?.aborted) {
         try {
-          const response = await call("GET", `${one(id)}/events?after=${seen}`, undefined, {
-            ...(signal && { signal }),
-          });
+          const path = `${one(id)}/events?after=${seen}`;
+          const response = await call("GET", path, undefined, signal);
           for await (const event of readEvents(response)) {
             failures = 0;
             refused = false;
             if ("seq" in event) seen = event.seq;
             yield event;
+            if (signal?.aborted) return;
           }
         } catch (error) {
           if (signal?.aborted) return;
@@ -148,13 +157,26 @@ export function createHarnessClient(options: ClientOptions) {
           refused ||= expired;
         }
         const wait = Math.min(10_000, 250 * 2 ** failures++);
-        await new Promise((resolve) => setTimeout(resolve, wait));
+        await pause(wait, signal);
       }
     },
   };
 }
 
 export type HarnessClient = ReturnType<typeof createHarnessClient>;
+
+/** Over at once when nobody waits for it any more. */
+const pause = (ms: number, signal: AbortSignal | undefined) =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done);
+  });
 
 async function* readEvents(response: Response): AsyncGenerator<HarnessEvent> {
   if (!response.body) return;

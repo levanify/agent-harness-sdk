@@ -3,6 +3,7 @@ import { Context, Effect, Layer, Schema, Stream } from "effect";
 import {
   type ClientOptions,
   createHarnessClient,
+  either,
   type HarnessClient,
   HarnessClientError,
 } from "./requests.ts";
@@ -29,7 +30,10 @@ export const makeHarnessClient = (options: ClientOptions) => {
     <A extends unknown[], T>(call: (client: HarnessClient) => (...input: A) => Promise<T>) =>
     (...input: A) =>
       Effect.tryPromise({
-        try: (signal) => call(createHarnessClient({ ...options, signal }))(...input),
+        try: (stopped) => {
+          const signal = either(options.signal, stopped) ?? stopped;
+          return call(createHarnessClient({ ...options, signal }))(...input);
+        },
         catch: failed,
       });
   return {
