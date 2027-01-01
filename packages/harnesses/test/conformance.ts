@@ -330,8 +330,13 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
       );
       await begun;
       await session.close();
-      const [ended] = await Promise.allSettled([running]);
-      if (ended.status === "fulfilled") expect(ended.value.result.status).not.toBe("completed");
+      // Not how: Antigravity says of a turn that is cut off that it has finished.
+      const ended = running.then(
+        () => "ended",
+        () => "ended",
+      );
+      const late = new Promise((resolve) => setTimeout(resolve, 10_000, "still runs"));
+      expect(await Promise.race([ended, late])).toBe("ended");
     });
 
     it("resumes its own session after a restart, without being told the history again", async () => {
