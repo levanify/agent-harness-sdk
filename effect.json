@@ -293,6 +293,26 @@
             }
           },
           {
+            "include": ["packages/client/src/calls.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "error",
+                "extendsNativeError": "error",
+                "newPromise": "error",
+                "cryptoRandomUUID": "error",
+                "globalConsole": "error",
+                "globalDate": "error",
+                "globalFetch": "error",
+                "globalRandom": "error",
+                "globalTimers": "error",
+                "schemaSync": "error",
+                "strictEffectProvide": "error",
+                "missingConcurrencyOption": "error"
+              },
+              "allowedUnstableApis": []
+            }
+          },
+          {
             "include": ["packages/server/src/index.ts"],
             "options": {
               "diagnosticSeverity": {
@@ -325,6 +345,27 @@
                 "globalFetchInEffect": "error",
                 "globalDate": "off"
               }
+            }
+          },
+          {
+            "include": ["packages/client/src/effect.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "error",
+                "extendsNativeError": "error",
+                "newPromise": "error",
+                "cryptoRandomUUID": "error",
+                "globalConsole": "error",
+                "globalDate": "error",
+                "globalFetch": "error",
+                "globalFetchInEffect": "error",
+                "globalRandom": "error",
+                "globalTimers": "error",
+                "schemaSync": "error",
+                "strictEffectProvide": "error",
+                "missingConcurrencyOption": "error"
+              },
+              "allowedUnstableApis": []
             }
           },
           {
@@ -393,6 +434,26 @@
                 "globalFetchInEffect": "error",
                 "globalDate": "off"
               }
+            }
+          },
+          {
+            "include": ["packages/client/src/requests.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "error",
+                "extendsNativeError": "error",
+                "newPromise": "error",
+                "cryptoRandomUUID": "error",
+                "globalConsole": "error",
+                "globalDate": "error",
+                "globalFetch": "error",
+                "globalRandom": "error",
+                "globalTimers": "error",
+                "schemaSync": "error",
+                "strictEffectProvide": "error",
+                "missingConcurrencyOption": "error"
+              },
+              "allowedUnstableApis": []
             }
           },
           {
@@ -554,6 +615,50 @@
                 "effect/reactivity",
                 "@effect/atom-react"
               ]
+            }
+          },
+          {
+            "include": ["packages/client/src/requests.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "anyUnknownInErrorContext": "off",
+                "schemaClassMissingBrand": "off",
+                "unsafeEffectTypeAssertion": "off",
+                "effectTryWithoutCatch": "off",
+                "globalErrorInEffectCatch": "off",
+                "globalErrorInEffectFailure": "off",
+                "leakingRequirements": "off",
+                "preferUnsafeConstructor": "off",
+                "runEffectInsideEffect": "off",
+                "schemaSyncInEffect": "off",
+                "tryCatchInEffectGen": "off",
+                "unknownInEffectCatch": "off",
+                "abortControllerInEffect": "off",
+                "promiseAllInEffect": "off",
+                "promiseRaceInEffect": "off",
+                "missingConcurrencyOption": "off",
+                "effectFnOpportunity": "off",
+                "preferSchemaTaggedError": "off",
+                "processEnvInEffect": "off",
+                "globalConsoleInEffect": "off",
+                "globalFetchInEffect": "off",
+                "globalTimersInEffect": "off",
+                "globalRandomInEffect": "off",
+                "globalDateInEffect": "off",
+                "cryptoRandomUUIDInEffect": "off",
+                "strictEffectProvide": "off",
+                "extendsNativeError": "off",
+                "asyncFunction": "off",
+                "newPromise": "off",
+                "cryptoRandomUUID": "off",
+                "globalConsole": "off",
+                "globalDate": "off",
+                "globalFetch": "off",
+                "globalRandom": "off",
+                "globalTimers": "off",
+                "processEnv": "off",
+                "schemaSync": "off"
+              }
             }
           },
           {

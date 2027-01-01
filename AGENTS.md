@@ -67,10 +67,17 @@ The browser tests use Google Chrome, or the browser that `CHROMIUM` names. `RAND
 | `packages/server/src/index.ts`                  | index    | what programs with promises import                        |
 | `packages/server/src/effect.ts`                 | index    | what programs on Effect import                            |
 | `packages/server/src/`                          | services | storage, keys, products, credits and what the engine asks |
+| `packages/client/src/calls.ts`                  | client   | the client for programs on Effect                         |
+| `packages/client/src/effect.ts`                 | index    | what programs on Effect import                            |
+| `packages/client/src/requests.ts`               | client   | the calls of the server, for pages too                    |
 | `packages/client/src/`                          | pages    | the client for browsers, and its hooks                    |
 | `examples/`                                     | script   | programs that use this                                    |
 | `evals/`                                        | script   | how much the next model still knows                       |
 | `scripts/`                                      | script   | commands for who works on this                            |
+
+| Stays without Effect              | Why                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------- |
+| `packages/client/src/requests.ts` | pages load it, and they should not have to load Effect for a few requests |
 
 | Kind     | What it is                                                                         | May import                                   |
 | -------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
@@ -84,6 +91,7 @@ The browser tests use Google Chrome, or the browser that `CHROMIUM` names. `RAND
 | script   | tools for the people and agents who work here                                      | everything                                   |
 | actions  | one definition for each thing that an agent or a program can do                    | actions, services, rules, data               |
 | edge     | MCP, HTTP and commands: takes a call and gives it to an action                     | edge, actions, data, settings, views, client |
+| client   | what other programs import to call the product                                     | client, rules, data                          |
 | pages    | what runs in a browser                                                             | pages, client, rules, data                   |
 
 <!-- /map -->

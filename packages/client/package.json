@@ -7,10 +7,12 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./effect": "./src/effect.ts",
     "./react": "./src/react.ts"
   },
   "dependencies": {
-    "@levanify/harness-core": "workspace:*"
+    "@levanify/harness-core": "workspace:*",
+    "effect": "4.2.3"
   },
   "peerDependencies": {
     "react": ">=19"
@@ -37,6 +39,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./effect": {
+        "types": "./dist/effect.d.ts",
+        "default": "./dist/effect.js"
       },
       "./react": {
         "types": "./dist/react.d.ts",

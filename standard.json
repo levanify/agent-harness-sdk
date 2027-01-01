@@ -191,6 +191,21 @@
       "holds": "storage, keys, products, credits and what the engine asks"
     },
     {
+      "path": "packages/client/src/calls.ts",
+      "kind": "client",
+      "holds": "the client for programs on Effect"
+    },
+    {
+      "path": "packages/client/src/effect.ts",
+      "kind": "index",
+      "holds": "what programs on Effect import"
+    },
+    {
+      "path": "packages/client/src/requests.ts",
+      "kind": "client",
+      "holds": "the calls of the server, for pages too"
+    },
+    {
       "path": "packages/client/src/",
       "kind": "pages",
       "holds": "the client for browsers, and its hooks"
@@ -211,5 +226,8 @@
       "holds": "commands for who works on this"
     }
   ],
-  "old": []
+  "old": [],
+  "plain": {
+    "packages/client/src/requests.ts": "pages load it, and they should not have to load Effect for a few requests"
+  }
 }
