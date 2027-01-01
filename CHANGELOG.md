@@ -11,6 +11,8 @@
 - Who wrote a `Harness` of their own gets an `AbortSignal` as the second argument of `start`. It says that nobody waits for that start any more: end what was started.
 - `harness.app` is no app of Hono any more. `app.route("/", harness.app)` still works, but TypeScript wants `harness.app as unknown as Hono`. `harness.app.fetch(request)` works in every framework.
 - The packages need one more file, `agent-kit-product`. The README shows where to name it.
+- Who gives `createHarnessServer` a `database` of their own making needs one more method on it, `query`. One from `openDatabase` has it.
+- `@levanify/harness-client` no longer exports the types `Engine`, `EngineOptions`, `Limits`, `HarnessError` and `SessionLost`, which no page can use. Import them from `@levanify/harness-core`. The error of the client is still `HarnessClientError`.
 - An unknown path or method under `/v1` is answered with 404 also without signing in. Before, that was 401.
 - More answers say `cache-control: no-store`, also refusals and what is outside `/v1`. If you kept any of them in a cache, that ends.
 - The log says what kind of error ended a turn and in which conversation, no longer its message, which can hold words of the conversation.

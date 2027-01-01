@@ -126,6 +126,7 @@ Known limits:
 - With `HARNESS_UNSAFE_WORKSPACE_TOOLS` on Linux, Antigravity still wraps each command in a sandbox of its own. Where the system does not allow user namespaces (Ubuntu 24.04, most containers) its commands fail with "operation not permitted". Use our sandbox instead, which does not need them.
 - On a Mac, the labs' programs may look into the keychain of whoever runs the server, and a window then asks for it. The adapters turn that off where a program has a setting for it, which is Codex only. In our Docker sandbox there is no keychain.
 - Reading files in the workspace: Claude Code does not ask, Antigravity does.
+- Without a sandbox, a command that opens a process group of its own, such as one that starts a service, goes on after a stop and after the end of the server. What ends a program ends its group. In a sandbox everything ends with the container.
 - Disk use in a sandbox is not limited.
 - Workspace conversations stop working when the operator takes the sandbox away. They never fall back to the host.
 - Claude's background commands are off. Claude Code answers by itself when one ends, and that answer would be taken for the next turn's.
