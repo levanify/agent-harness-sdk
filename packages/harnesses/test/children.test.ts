@@ -8,7 +8,7 @@ import { me } from "../../core/test/fake.ts";
 import { agyHarness } from "../src/agy.ts";
 import { localFolders } from "../src/index.ts";
 
-type Behaviour = "usual" | "stubborn" | "refuses" | "crashes";
+type Behaviour = "usual" | "stubborn" | "refuses" | "crashes" | "silent";
 
 let root: string;
 let engine: Engine;
@@ -111,4 +111,14 @@ it.each(["refuses", "crashes"] as const)("leaves nothing of a start that %s", as
   await engine.idle(id);
   expect(await pids()).not.toEqual(before);
   expect(await alive()).toHaveLength(2);
+});
+
+it("leaves nothing of a start that is stopped before it is done", async () => {
+  await behaves("silent");
+  await send("hello");
+  await expect.poll(pids).toHaveLength(2);
+  await engine.interrupt(id);
+  expect(await result()).toEqual({ status: "interrupted" });
+  await engine.close();
+  await expect.poll(alive).toEqual([]);
 });
