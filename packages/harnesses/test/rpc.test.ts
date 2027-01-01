@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber, Result, Schema } from "effect";
+import { Effect, Exit, Fiber, Result, Schema, Scope } from "effect";
 import { makePeer } from "../src/rpc.ts";
 
 /** Programs add fields with every version, and every one of them says which JSON-RPC it speaks. */
@@ -35,5 +35,18 @@ it.live("reads messages that say more than we know", () =>
     });
     say({ id: 2, error: { code: 5, message: "No.", data: {} } });
     expect(yield* Effect.flip(Fiber.join(refused))).toMatchObject({ code: 5, message: "No." });
+  }),
+);
+
+it.live("answers every call when it is no longer listened to", () =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.make();
+    const peer = yield* Scope.provide(makePeer(new PassThrough(), new PassThrough()), scope);
+    const asked = yield* Effect.forkChild(peer.call("run", {}, Schema.Unknown), {
+      startImmediately: true,
+    });
+    yield* Scope.close(scope, Exit.void);
+    const answer = yield* Effect.timeoutOption(Effect.flip(Fiber.join(asked)), "2 seconds");
+    expect(answer).toMatchObject({ _tag: "Some", value: { _tag: "ProgramEnded" } });
   }),
 );

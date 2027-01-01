@@ -126,6 +126,15 @@ export const makePeer = Effect.fnUntraced(function* (input: Readable, output: Wr
         ? Deferred.fail(call, new ProgramRefused(said.error))
         : Deferred.succeed(call, said.result);
     });
+  const over = Effect.sync(() => {
+    isOver = true;
+    input.destroy();
+    for (const call of calls.values()) Deferred.doneUnsafe(call, Exit.fail(gone()));
+    calls.clear();
+    Deferred.doneUnsafe(closed, Exit.void);
+  });
+  // Also when it is no longer listened to, so that no call waits for ever.
+  yield* Effect.addFinalizer(() => over);
   yield* Stream.runForEach(linesOf(input), receive).pipe(
     // What a program says must not end the server. It ends the program.
     Effect.tapError((error) =>
@@ -134,15 +143,7 @@ export const makePeer = Effect.fnUntraced(function* (input: Readable, output: Wr
         : Effect.logError("A harness sent something unexpected.", error),
     ),
     Effect.exit,
-    Effect.andThen(
-      Effect.sync(() => {
-        isOver = true;
-        input.destroy();
-        for (const call of calls.values()) Deferred.doneUnsafe(call, Exit.fail(gone()));
-        calls.clear();
-        Deferred.doneUnsafe(closed, Exit.void);
-      }),
-    ),
+    Effect.andThen(over),
     Effect.forkScoped,
   );
   return peer;

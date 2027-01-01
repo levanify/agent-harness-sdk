@@ -138,3 +138,11 @@ it("ends the turn when the program says what nobody can read, and not the server
   const { outcome } = await turn("say nonsense");
   expect(outcome).toMatchObject({ result: { status: "failed", code: "harness" } });
 });
+
+it("ends the turn of a session that is closed", async () => {
+  const running = turn("please wait");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await session.close();
+  const [ended] = await Promise.allSettled([running]);
+  if (ended.status === "fulfilled") expect(ended.value.outcome.result.status).toBe("failed");
+});

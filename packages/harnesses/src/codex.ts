@@ -114,12 +114,14 @@ type Turn = {
 
 const start = Effect.fnUntraced(function* (options: SessionOptions, isolated: boolean) {
   const scope = yield* Effect.scope;
-  const { id, peer, servers } = yield* open(options, isolated);
   let turn: Turn | undefined;
   const end = (outcome: TurnOutcome) => {
     if (turn) Deferred.doneUnsafe(turn.ended, Exit.succeed(outcome));
     turn = undefined;
   };
+  // Once the program is gone. Nobody waits for the turn of a closed session for ever.
+  yield* Effect.addFinalizer(() => Effect.sync(() => end(crashed("Codex"))));
+  const { id, peer, servers } = yield* open(options, isolated);
   yield* Effect.forkScoped(
     Effect.andThen(
       peer.closed,

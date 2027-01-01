@@ -199,7 +199,8 @@ const start = Effect.fnUntraced(function* (options: SessionOptions) {
     Effect.andThen(
       Effect.suspend(() => (turn && stderr ? Effect.logError("claude:", stderr) : Effect.void)),
     ),
-    Effect.andThen(
+    // Also when the session is closed, so that nobody waits for its turn for ever.
+    Effect.ensuring(
       Effect.sync(() => {
         isOver = true;
         end(crashed("Claude"));

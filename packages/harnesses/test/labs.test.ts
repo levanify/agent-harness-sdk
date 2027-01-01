@@ -2,14 +2,15 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { HarnessSession, TurnContext } from "@levanify/harness-core";
+import type { HarnessId, HarnessSession, TurnContext } from "@levanify/harness-core";
 import * as fc from "fast-check";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cases } from "../../core/test/fake.ts";
-import { claudeHarness } from "../src/index.ts";
+import { claudeHarness, codexHarness } from "../src/index.ts";
 
-/** What Claude Code says, against a stand-in that needs no login: the program itself is never started here. */
+/** What Claude Code and Codex say, against stand-ins that need no login: their own programs are never started here. */
 const claudeStandIn = fileURLToPath(new URL("./claude-stand-in.ts", import.meta.url));
+const codexStandIn = fileURLToPath(new URL("./codex-stand-in.ts", import.meta.url));
 vi.mock("@anthropic-ai/claude-agent-sdk", async (original) => {
   const sdk = await original<typeof import("@anthropic-ai/claude-agent-sdk")>();
   const query: typeof sdk.query = ({ prompt, options }) =>
@@ -19,15 +20,26 @@ vi.mock("@anthropic-ai/claude-agent-sdk", async (original) => {
     });
   return { ...sdk, query };
 });
+vi.mock("../src/programs.ts", async (original) => {
+  const programs = await original<typeof import("../src/programs.ts")>();
+  const startProgram: typeof programs.startProgram = (wanted) =>
+    programs.startProgram({
+      ...wanted,
+      command: process.execPath,
+      args: [codexStandIn],
+    });
+  return { ...programs, startProgram };
+});
+
 let root: string;
 let session: HarnessSession;
-const open = async () => {
+const open = async (id: HarnessId) => {
   const folders = { workspace: join(root, "workspace"), home: join(root, "home") };
-  session = await claudeHarness().start({
+  session = await (id === "claude" ? claudeHarness() : codexHarness()).start({
     ...{ ...folders, model: "m", tools: "workspace", instructions: "", mcpServers: [] },
     access: {
       type: "api",
-      provider: "anthropic",
+      provider: id === "claude" ? "anthropic" : "openai",
       baseUrl: "http://127.0.0.1:1/",
     },
   });
@@ -75,7 +87,7 @@ function written(step: string, index: number): string[] {
 const asks = (one: string) => one.startsWith("asks ");
 
 it("puts no question of Claude before what was said ahead of it", async () => {
-  await open();
+  await open("claude");
   const step = fc.constantFrom("text", "text", "text", "one", "one", "two", "long");
   await fc.assert(
     fc.asyncProperty(fc.array(step, { minLength: 1, maxLength: 20 }), async (steps) => {
@@ -93,3 +105,15 @@ it("puts no question of Claude before what was said ahead of it", async () => {
     cases(60),
   );
 }, 60_000);
+
+describe.each(["claude", "codex"] as const)("%s", (id) => {
+  it("ends a turn whose session is closed", async () => {
+    await open(id);
+    const running = turn("wait");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await session.close();
+    const late = new Promise((resolve) => setTimeout(resolve, 5_000, "still waits"));
+    const ended = await Promise.race([running, late]);
+    expect(ended).toMatchObject({ outcome: { result: { status: "failed", code: "harness" } } });
+  });
+});

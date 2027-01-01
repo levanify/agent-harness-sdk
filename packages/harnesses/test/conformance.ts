@@ -313,6 +313,27 @@ export function conformance(harness: Harness, { workspace }: { workspace?: strin
       expect(ofType(next, "handoff")).toEqual([]);
     });
 
+    it("ends the turn of a session that is closed", async () => {
+      const session = await world.session(harness);
+      let begin = () => {};
+      const begun = new Promise<void>((resolve) => {
+        begin = resolve;
+      });
+      const nothing = () => {};
+      const running = session.run(
+        { text: "slow", images: [] },
+        {
+          ...{ start: nothing, complete: nothing, notice: nothing, delta: () => begin() },
+          approve: async (): Promise<boolean> => false,
+          question: async () => ({}),
+        },
+      );
+      await begun;
+      await session.close();
+      const [ended] = await Promise.allSettled([running]);
+      if (ended.status === "fulfilled") expect(ended.value.result.status).not.toBe("completed");
+    });
+
     it("resumes its own session after a restart, without being told the history again", async () => {
       const on = await conversation();
       await world.turn(on, id, "say marker-first");

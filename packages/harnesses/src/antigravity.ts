@@ -165,7 +165,8 @@ const start = Effect.fnUntraced(function* (options: SessionOptions, setup: Setup
     Stream.runForEach((text) => Effect.flatMap(Effect.fromResult(message(jsonIn(text))), hear)),
     Effect.tapCause((cause) => Effect.logError("Antigravity sent something unexpected.", cause)),
     Effect.exit,
-    Effect.andThen(
+    // Also when the session is closed, so that nobody waits for its turn for ever.
+    Effect.ensuring(
       Effect.sync(() => {
         socket.close();
         const refused = gone("Antigravity did not accept its configuration.");
