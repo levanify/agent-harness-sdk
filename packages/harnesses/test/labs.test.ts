@@ -117,3 +117,10 @@ describe.each(["claude", "codex"] as const)("%s", (id) => {
     expect(ended).toMatchObject({ outcome: { result: { status: "failed", code: "harness" } } });
   });
 });
+
+it("reads a message of Codex that has no text yet", async () => {
+  await open("codex");
+  const { told, outcome } = await turn("no text yet");
+  expect(told).toEqual(["hello"]);
+  expect(outcome.result).toEqual({ status: "completed" });
+});

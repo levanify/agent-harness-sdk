@@ -58,7 +58,8 @@ export const notification = known({
 export type Notification = NonNullable<Result.Result.Success<ReturnType<typeof notification>>>;
 
 export const threadItem = known({
-  agentMessage: Schema.Struct({ text: Schema.String }),
+  // One that only begins may have none yet.
+  agentMessage: Schema.Struct({ text: maybe(Schema.String) }),
   reasoning: Schema.Struct({ summary: Schema.Array(Schema.String) }),
   commandExecution: Schema.Struct({
     command: Schema.String,
