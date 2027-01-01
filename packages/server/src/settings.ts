@@ -123,6 +123,11 @@ export const readSettings = Effect.gen(function* () {
       message: "SQLITE_FILE fills the database that DATABASE_URL names. Set both, or neither.",
       names: ["SQLITE_FILE"],
     });
+  if (database.pool !== undefined && database.pool < 1)
+    return yield* new SettingsWrong({
+      message: "DATABASE_POOL is the most connections to the database. Use 1 or more.",
+      names: ["DATABASE_POOL"],
+    });
   return {
     ...rest,
     origin: address ?? `http://localhost:${rest.port}`,

@@ -114,11 +114,18 @@ it("shows what version 0.4.1 kept in its SQLite file, and keeps it over a restar
   }
 });
 
+it("takes a setting that is there and empty for one that is not set", async () => {
+  const empty = { HOST: "", ORIGIN: "", DATABASE_URL: "", DATABASE_POOL: "", HARNESS_SANDBOX: "" };
+  const server = run({ ...empty, HARNESS_LOGIN: "", OWNER_KEY: "", S3_BUCKET: "" });
+  expect(await server.wait(/Agent Harness on (\S+) with/)).toMatch(/^http:\/\/127\.0\.0\.1:/);
+});
+
 it.each([
   ["a master key that is too short", { HARNESS_MASTER_KEY: "short" }, "HARNESS_MASTER_KEY"],
   ["prices that are not JSON", { HARNESS_PRICES: "{" }, "This is not JSON."],
   ["prices without what a turn holds", { HARNESS_PRICES: '{"models":{}}' }, "turn"],
   ["a database that is not Postgres", { DATABASE_URL: "mysql://localhost/x" }, "DATABASE_URL"],
+  ["no connection to a database", { DATABASE_POOL: "0" }, "DATABASE_POOL"],
   ["half of the settings of a bucket", { S3_BUCKET: "images" }, "S3_ENDPOINT"],
   ["an old file and no server to fill", { SQLITE_FILE: "harness.db" }, "Set both, or neither"],
   ["a sandbox that does not exist", { HARNESS_SANDBOX: "podman" }, "HARNESS_SANDBOX"],
