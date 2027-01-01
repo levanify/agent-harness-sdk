@@ -99,8 +99,13 @@ export const makeSessions = Effect.fnUntraced(function* ({ limits, busy }: Optio
         access: grant.access,
         mcpServers: grant.mcpServers,
       });
+    // Only `SessionLost` says that it has to hear everything again. A session may also go on under a new id.
+    let goesOn = resume !== undefined;
     const session = yield* started(resume).pipe(
-      Effect.catchTag("SessionLost", () => started(undefined)),
+      Effect.catchTag("SessionLost", () => {
+        goesOn = false;
+        return started(undefined);
+      }),
     );
     // From the first moment of its end, nobody is given it any more.
     yield* Effect.addFinalizer(() =>
@@ -109,7 +114,7 @@ export const makeSessions = Effect.fnUntraced(function* ({ limits, busy }: Optio
       }),
     );
     process.session = session;
-    return session;
+    return { session, goesOn };
   });
 
   const running = yield* RcMap.make({
@@ -184,7 +189,7 @@ export const makeSessions = Effect.fnUntraced(function* ({ limits, busy }: Optio
       const held = yield* Effect.acquireRelease(Scope.make(), (held, exit) =>
         Effect.forkIn(Scope.close(held, exit), scope, { startImmediately: true }),
       );
-      const session: HarnessSession = yield* RcMap.get(running, setup).pipe(
+      const { session, goesOn } = yield* RcMap.get(running, setup).pipe(
         Scope.provide(held),
         Effect.catchTag(
           "ExceededCapacityError",
@@ -194,7 +199,7 @@ export const makeSessions = Effect.fnUntraced(function* ({ limits, busy }: Optio
           dismiss(of(wanted.conversation.id).filter((one) => Equal.equals(one.setup, setup))),
         ),
       );
-      return { session, resumed: wanted.resume !== undefined && session.id === wanted.resume };
+      return { session, resumed: goesOn || session.id === wanted.resume };
     }),
   };
 });
