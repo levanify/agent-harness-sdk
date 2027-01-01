@@ -106,6 +106,16 @@ it("puts no question of Claude before what was said ahead of it", async () => {
   );
 }, 60_000);
 
+it("puts no question of a turn that has ended to the next one", async () => {
+  await open("claude");
+  for (let round = 0; round < 20; round++) {
+    await turn("leave");
+    const { told, outcome } = await turn("text");
+    expect(told).toEqual(["text-0"]);
+    expect(outcome.result).toEqual({ status: "completed" });
+  }
+});
+
 describe.each(["claude", "codex"] as const)("%s", (id) => {
   it("ends a turn whose session is closed", async () => {
     await open(id);
