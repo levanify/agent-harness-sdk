@@ -239,6 +239,28 @@ describe("the server", () => {
     });
   });
 
+  it("knows a path only as it is written, so that no other spelling passes a check", async () => {
+    const ann = server.as("ann");
+    await ann.putKey(key);
+    const { id } = await ann.createConversation();
+    const headers = { cookie: cookieOf("ann") };
+    const code = async (path: string) => {
+      const answer = await fetch(server.baseUrl + path, { headers });
+      return [answer.status, (await answer.json()).error?.code];
+    };
+    expect(await code("/v1/me")).toEqual([200, undefined]);
+    for (const path of [
+      "/V1/me",
+      "/v1/ME",
+      "/v1/me/",
+      "/v1//me",
+      "/v1/Keys",
+      `/v1/conversations/${id}/`,
+    ])
+      expect(await code(path), path).toEqual([404, "not_found"]);
+    expect(await code(`/V1/conversations/${id}`)).toEqual([404, "not_found"]);
+  });
+
   it("explains a bad request", async () => {
     const wrong = { title: 5 } as unknown as { title: string };
     await expect(server.as("ann").createConversation(wrong)).rejects.toMatchObject({ status: 400 });
