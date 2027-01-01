@@ -1,12 +1,13 @@
 /** A server of its own for `children.test.ts`, which kills it. It has one conversation, whose turn goes on. */
 import { Engine, memoryStore } from "@levanify/harness-core";
-import { agyHarness } from "../src/agy.ts";
+import { promisedHarness } from "@levanify/harness-core/effect";
+import { makeAgy } from "../src/agy.ts";
 import { localFolders } from "../src/index.ts";
 
 const [root = "", program = ""] = process.argv.slice(2);
 const folders = localFolders(root);
 const engine = new Engine({
-  harnesses: [agyHarness(program)],
+  harnesses: [promisedHarness(makeAgy(program))],
   store: memoryStore(),
   folders: { ...folders, open: (_, harness) => folders.open("one", harness) },
   gateway: {

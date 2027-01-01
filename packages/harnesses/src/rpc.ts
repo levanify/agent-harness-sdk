@@ -1,8 +1,9 @@
 /** JSON-RPC over lines, both ways. */
 import type { Readable, Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
-import { Deferred, Effect, Exit, Result, Schema, Stream } from "effect";
+import { Deferred, Effect, Exit, Result, Schema, Scope, Stream } from "effect";
 import { ProgramEnded, ProgramRefused, TooLong, type Unexpected } from "./errors.ts";
+import type { Program } from "./programs.ts";
 import { jsonIn, reader } from "./shapes.ts";
 
 /** No honest message comes near this. Without a limit, one endless line would fill the memory. */
@@ -147,3 +148,9 @@ export const makePeer = Effect.fnUntraced(function* (input: Readable, output: Wr
   return peer;
 });
 export type Peer = Effect.Success<ReturnType<typeof makePeer>>;
+
+/** With a program that we started. It is heard until it is gone. */
+export const peerOf = ({ stdin, stdout, stderr, listening }: Program) => {
+  stderr.resume();
+  return Scope.provide(makePeer(stdout, stdin), listening);
+};

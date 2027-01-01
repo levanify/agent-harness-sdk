@@ -31,11 +31,15 @@ export function known<const S extends Shapes>(shapes: S) {
   };
 }
 
-/** What is in a line of JSON, or undefined when it is none. */
-export const jsonIn = (line: string): unknown =>
-  Result.getOrUndefined(
-    Result.try({
-      try: (): unknown => JSON.parse(line),
-      catch: () => new Unexpected({ message: "This is not JSON." }),
-    }),
-  );
+/** A field that a program may leave out or send as null, for the same thing. */
+export const maybe = <S extends Schema.Constraint>(shape: S) =>
+  Schema.optional(Schema.NullOr(shape));
+
+/** What is in a text of JSON. */
+const parsed = (text: string): Result.Result<unknown, Unexpected> =>
+  Result.try({
+    try: (): unknown => JSON.parse(text),
+    catch: () => new Unexpected({ message: "This is not JSON." }),
+  });
+/** The same, or undefined when it is none. */
+export const jsonIn = (line: string): unknown => Result.getOrUndefined(parsed(line));

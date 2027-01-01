@@ -1,10 +1,6 @@
-import type { TurnOutcome } from "@levanify/harness-core";
 import { z } from "zod";
 
 /** What the adapters share about reading and wording. How a turn behaves belongs in the engine. */
-
-/** How we introduce ourselves to a harness that asks. */
-export const client = { name: "agent-harness-sdk", version: "0.6.0" };
 
 type Known<S extends Record<string, z.ZodType>> = {
   [T in keyof S & string]: { type: T; value: z.infer<S[T]> };
@@ -36,16 +32,3 @@ export function textOf(content: unknown): string {
   if (!parts.success) return "";
   return parts.data.map(({ type, text }) => text ?? `[${type}]`).join("\n");
 }
-
-export const noServer = (name: string) =>
-  `Could not connect to "${name}". Its tools are missing in this turn.`;
-
-/** The process is gone. */
-export const crashed = (harness: string): TurnOutcome => ({
-  result: {
-    status: "failed",
-    code: "harness",
-    message: `${harness} stopped unexpectedly. Try again.`,
-  },
-  usage: null,
-});

@@ -188,7 +188,7 @@
     {
       "includes": [
         "packages/harnesses/src/process.ts",
-        "packages/harnesses/src/antigravity-binary.ts"
+        "packages/harnesses/src/install-antigravity.ts"
       ],
       "linter": {
         "rules": {

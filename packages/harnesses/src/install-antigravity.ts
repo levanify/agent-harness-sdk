@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { ANTIGRAVITY_VERSION, defaultAntigravityBinary } from "./antigravity-binary.ts";
+import { ANTIGRAVITY_FILE, ANTIGRAVITY_VERSION } from "./antigravity-binary.ts";
 
 /**
  * Google ships its harness only inside a Python package. This takes the program out of the official
@@ -28,7 +29,8 @@ const wheels: Record<string, { path: string; sha256: string }> = {
   },
 };
 
-const target = process.argv[2] ?? defaultAntigravityBinary;
+const target =
+  process.argv[2] ?? process.env.ANTIGRAVITY_BINARY ?? join(homedir(), ANTIGRAVITY_FILE);
 const platform = `${process.platform}-${process.arch}`;
 if (existsSync(target)) {
   console.log(`Antigravity ${ANTIGRAVITY_VERSION} is already at ${target}`);

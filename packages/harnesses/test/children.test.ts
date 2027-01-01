@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Credential, Engine, type HarnessEvent, memoryStore } from "@levanify/harness-core";
+import { promisedHarness } from "@levanify/harness-core/effect";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { me } from "../../core/test/fake.ts";
-import { agyHarness } from "../src/agy.ts";
+import { makeAgy } from "../src/agy.ts";
 import { localFolders } from "../src/index.ts";
 
 type Behaviour = "usual" | "stubborn" | "refuses" | "crashes" | "silent";
@@ -21,7 +22,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "harness-children-"));
   const folders = localFolders(root);
   engine = new Engine({
-    harnesses: [agyHarness(program)],
+    harnesses: [promisedHarness(makeAgy(program))],
     store: memoryStore(),
     folders,
     gateway: {

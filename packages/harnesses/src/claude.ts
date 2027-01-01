@@ -27,7 +27,8 @@ import {
 } from "@levanify/harness-core";
 import { z } from "zod";
 import { baseEnv, endGroup, loginEnv, spawnGroup } from "./process.ts";
-import { crashed, noServer, textOf } from "./wire.ts";
+import { textOf } from "./wire.ts";
+import { crashed, noServer } from "./words.ts";
 
 const ASK = "AskUserQuestion";
 

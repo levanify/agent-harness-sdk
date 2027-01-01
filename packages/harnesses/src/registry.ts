@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { type Harness, type HarnessId, harnessFrom } from "@levanify/harness-core/effect";
+import { Effect } from "effect";
 import { antigravityHarness } from "./antigravity.ts";
-import { defaultAntigravityBinary } from "./antigravity-binary.ts";
 import { claudeHarness } from "./claude.ts";
 import { codexHarness } from "./codex.ts";
+import { antigravityBinary } from "./settings.ts";
 
 /** `isolated`: a sandbox is already around the process, and its own cannot start inside. */
 type Entry = { create(options: { isolated: boolean }): Harness; installed(): boolean };
@@ -15,7 +16,7 @@ export const harnesses: Record<HarnessId, Entry> = {
   // Google's licence does not let us bring the program along.
   antigravity: {
     create: (options) => harnessFrom(antigravityHarness(options)),
-    installed: () => existsSync(defaultAntigravityBinary),
+    installed: () => existsSync(Effect.runSync(antigravityBinary)),
   },
 };
 

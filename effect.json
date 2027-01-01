@@ -471,6 +471,16 @@
             }
           },
           {
+            "include": ["packages/harnesses/src/settings.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "processEnv": "off",
+                "processEnvInEffect": "off"
+              }
+            }
+          },
+          {
             "include": ["packages/harnesses/src/sandbox/worker.ts"],
             "options": {
               "diagnosticSeverity": {
@@ -484,6 +494,15 @@
                 "@effect/platform-bun/BunRuntime",
                 "@effect/platform-bun/BunServices"
               ]
+            }
+          },
+          {
+            "include": ["packages/harnesses/src/antigravity-binary.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
             }
           },
           {
@@ -551,9 +570,6 @@
               "**/*.config.*",
               "**/generated/**/*",
               "**/vendor/**/*",
-              "packages/harnesses/src/agy-protocol.ts",
-              "packages/harnesses/src/agy.ts",
-              "packages/harnesses/src/antigravity-binary.ts",
               "packages/harnesses/src/antigravity-protocol.ts",
               "packages/harnesses/src/antigravity-reader.ts",
               "packages/harnesses/src/antigravity.ts",
@@ -561,7 +577,6 @@
               "packages/harnesses/src/codex-protocol.ts",
               "packages/harnesses/src/codex-reader.ts",
               "packages/harnesses/src/codex.ts",
-              "packages/harnesses/src/google.ts",
               "packages/harnesses/src/json-rpc.ts",
               "packages/harnesses/src/lines.ts",
               "packages/harnesses/src/process.ts",

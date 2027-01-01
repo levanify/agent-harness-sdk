@@ -16,7 +16,7 @@ import { notification, request, Started } from "./codex-protocol.ts";
 import { CodexReader, isTool } from "./codex-reader.ts";
 import { RpcError, RpcPeer } from "./json-rpc.ts";
 import { baseEnv, endGroup, endWith, loginEnv, spawnGroup } from "./process.ts";
-import { client, crashed, noServer } from "./wire.ts";
+import { client, crashed, noServer } from "./words.ts";
 
 export type CodexOptions = {
   /** Something else already isolates this process, and Codex's own sandbox cannot start inside it. */

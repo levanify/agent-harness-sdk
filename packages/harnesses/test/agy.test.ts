@@ -2,17 +2,18 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisedHarness } from "@levanify/harness-core/effect";
 import { describe, expect, it } from "vitest";
-import { agyHarness } from "../src/agy.ts";
+import { makeAgy } from "../src/agy.ts";
 import { conformance } from "./conformance.ts";
 import { replyIn, setup, toolsIn } from "./setup.ts";
 
 /** Google's program cannot be downloaded without its installer, so CI does not have it. */
 describe.skipIf(spawnSync("agy", ["--version"]).status !== 0)("agy", () => {
-  conformance(agyHarness());
+  conformance(promisedHarness(makeAgy()));
 
   it("offers no shell, no writing and no web to a conversation without a workspace", async () => {
-    const world = await setup([agyHarness()]);
+    const world = await setup([promisedHarness(makeAgy())]);
     const on = await world.conversation({ mcpServers: [world.probe] });
     await world.turn(on, "antigravity", "say hello");
     const tools = world.model.seen
@@ -32,7 +33,7 @@ describe.skipIf(spawnSync("agy", ["--version"]).status !== 0)("agy", () => {
   });
 
   it("does not show how it looks up its own tools", async () => {
-    const world = await setup([agyHarness()]);
+    const world = await setup([promisedHarness(makeAgy())]);
     const on = await world.conversation({ mcpServers: [world.probe] });
     const notes = join(world.root, on, "antigravity/agy/antigravity-cli/mcp/probe/add.json");
     const events = await world.turn(on, "antigravity", `read ${notes}`);
@@ -45,7 +46,7 @@ describe.skipIf(spawnSync("agy", ["--version"]).status !== 0)("agy", () => {
     const folder = await mkdtemp(join(tmpdir(), "harness-private-"));
     const file = join(folder, "diary.txt");
     await writeFile(file, "dear diary");
-    const world = await setup([agyHarness()]);
+    const world = await setup([promisedHarness(makeAgy())]);
     const on = await world.conversation({ mcpServers: [world.probe] });
     const events = await world.turn(on, "antigravity", `read ${file}`);
     expect(toolsIn(events)).toMatchObject([{ name: "read_file", status: "declined" }]);

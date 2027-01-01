@@ -45,6 +45,8 @@ The browser tests use Google Chrome, or the browser that `CHROMIUM` names. `RAND
 | `packages/core/src/pages.ts`                    | index    | what pages import                                         |
 | `packages/core/src/`                            | services | conversations, turns and sessions                         |
 | `packages/harnesses/src/errors.ts`              | data     | what can go wrong between us and a program                |
+| `packages/harnesses/src/antigravity-binary.ts`  | data     | which version of Google's program                         |
+| `packages/harnesses/src/settings.ts`            | settings | what programs take from the environment                   |
 | `packages/harnesses/src/promises.ts`            | runtime  | the harnesses for programs with promises                  |
 | `packages/harnesses/src/index.ts`               | index    | what programs with promises import                        |
 | `packages/harnesses/src/effect.ts`              | index    | what programs on Effect import                            |
@@ -77,9 +79,9 @@ The browser tests use Google Chrome, or the browser that `CHROMIUM` names. `RAND
 | runtime  | the one bridge between promises and Effect, and the public functions with promises | everything                                   |
 | index    | what a package shows to others: only export lines                                  | what it shows                                |
 | services | rights, transactions, jobs and calls to other systems                              | services, rules, data, settings              |
+| settings | what the program is told from outside, read once with Config                       | settings, data                               |
 | start    | starts the program and puts all services together                                  | everything                                   |
 | script   | tools for the people and agents who work here                                      | everything                                   |
-| settings | what the program is told from outside, read once with Config                       | settings, data                               |
 | actions  | one definition for each thing that an agent or a program can do                    | actions, services, rules, data               |
 | edge     | MCP, HTTP and commands: takes a call and gives it to an action                     | edge, actions, data, settings, views, client |
 | pages    | what runs in a browser                                                             | pages, client, rules, data                   |

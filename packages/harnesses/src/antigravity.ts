@@ -11,13 +11,15 @@ import {
   type TurnOutcome,
   type Usage,
 } from "@levanify/harness-core";
-import { agyHarness } from "./agy.ts";
-import { defaultAntigravityBinary } from "./antigravity-binary.ts";
+import { promisedHarness } from "@levanify/harness-core/effect";
+import { Effect } from "effect";
+import { makeAgy } from "./agy.ts";
 import { type Hook, Message, type Step, type ToolArgs } from "./antigravity-protocol.ts";
 import { AntigravityReader, callFrom } from "./antigravity-reader.ts";
 import { toolsOf } from "./google.ts";
 import { baseEnv, endGroup, endWith, spawnGroup } from "./process.ts";
-import { client, crashed, noServer } from "./wire.ts";
+import { antigravityBinary } from "./settings.ts";
+import { client, crashed, noServer } from "./words.ts";
 
 export type AntigravityOptions = {
   /** Google's `localharness` program. `install-antigravity` puts it in the default place. */
@@ -27,12 +29,12 @@ export type AntigravityOptions = {
 };
 
 export function antigravityHarness(options: AntigravityOptions = {}): Harness {
-  const binary = options.binary ?? defaultAntigravityBinary;
+  const binary = options.binary ?? Effect.runSync(antigravityBinary);
   return {
     id: "antigravity",
     accepts: ["gemini", "login"],
     async start(session, signal) {
-      if (session.access.type === "login") return agyHarness().start(session, signal);
+      if (session.access.type === "login") return promisedHarness(makeAgy()).start(session, signal);
       if (!existsSync(binary)) {
         throw new Error("Antigravity is not installed. Run `pnpm install-antigravity`.");
       }
@@ -67,7 +69,9 @@ class AntigravitySession implements HarnessSession {
       throw new SessionLost();
     const id = options.resume ?? crypto.randomUUID();
     // One server that does not answer makes it give up on every turn, and it does not say which.
-    const tools = await Promise.all(options.mcpServers.map(({ url }) => toolsOf(url)));
+    const tools = await Promise.all(
+      options.mcpServers.map(({ url }) => Effect.runPromise(toolsOf(url))),
+    );
     const reachable = options.mcpServers.filter((_, index) => tools[index]);
     const missing = options.mcpServers.filter((_, index) => !tools[index]).map(({ name }) => name);
 

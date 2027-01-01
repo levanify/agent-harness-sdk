@@ -81,6 +81,16 @@
       "holds": "what can go wrong between us and a program"
     },
     {
+      "path": "packages/harnesses/src/antigravity-binary.ts",
+      "kind": "data",
+      "holds": "which version of Google's program"
+    },
+    {
+      "path": "packages/harnesses/src/settings.ts",
+      "kind": "settings",
+      "holds": "what programs take from the environment"
+    },
+    {
       "path": "packages/harnesses/src/promises.ts",
       "kind": "runtime",
       "holds": "the harnesses for programs with promises"
@@ -202,9 +212,6 @@
     }
   ],
   "old": [
-    "packages/harnesses/src/agy-protocol.ts",
-    "packages/harnesses/src/agy.ts",
-    "packages/harnesses/src/antigravity-binary.ts",
     "packages/harnesses/src/antigravity-protocol.ts",
     "packages/harnesses/src/antigravity-reader.ts",
     "packages/harnesses/src/antigravity.ts",
@@ -212,7 +219,6 @@
     "packages/harnesses/src/codex-protocol.ts",
     "packages/harnesses/src/codex-reader.ts",
     "packages/harnesses/src/codex.ts",
-    "packages/harnesses/src/google.ts",
     "packages/harnesses/src/json-rpc.ts",
     "packages/harnesses/src/lines.ts",
     "packages/harnesses/src/process.ts",
