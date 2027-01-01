@@ -97,7 +97,9 @@ const start = Effect.fnUntraced(function* (options: SessionOptions) {
 
   // Open until its programs are gone, so that what they say and save last is heard.
   const listening = yield* Effect.acquireRelease(Scope.make(), Scope.close);
-  const run = yield* Scope.provide(FiberSet.makeRuntimePromise(), listening);
+  // What the end of the session cuts off is a rejected promise. So a promise is only made for who listens to it.
+  const run = yield* Scope.provide(FiberSet.makeRuntime(), listening);
+  const promise = yield* Scope.provide(FiberSet.makeRuntimePromise(), listening);
   const prompts = yield* Queue.unbounded<SDKUserMessage, Cause.Done>();
   const programs = new Set<ReturnType<typeof spawnProgram>>();
   const env = yield* envFor(options);
@@ -130,11 +132,9 @@ const start = Effect.fnUntraced(function* (options: SessionOptions) {
           // It would run commands it knows to be harmless without asking. Whether to ask is for the engine.
           settings: { permissions: { ask: ["Bash"] } },
           canUseTool: (name, input, { toolUseID }) =>
-            run(
-              Effect.match(mayUse(name, input, toolUseID), {
-                onSuccess: (answer): PermissionResult => answer,
-                onFailure: () => refused,
-              }),
+            promise(mayUse(name, input, toolUseID)).then(
+              (answer): PermissionResult => answer,
+              () => refused,
             ),
           includePartialMessages: true,
           stderr: (text) => {
@@ -146,7 +146,7 @@ const start = Effect.fnUntraced(function* (options: SessionOptions) {
               env: env as Record<string, string>,
             });
             programs.add(program);
-            void run(watchGuard(program));
+            run(watchGuard(program));
             return program.child;
           },
         } satisfies Options,
