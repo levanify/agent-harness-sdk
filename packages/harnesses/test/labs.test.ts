@@ -124,3 +124,8 @@ it("reads a message of Codex that has no text yet", async () => {
   expect(told).toEqual(["hello"]);
   expect(outcome.result).toEqual({ status: "completed" });
 });
+
+it("reads to the end of a piece in which one message has another shape", async () => {
+  await open("codex");
+  expect((await turn("nonsense")).outcome.result).toEqual({ status: "completed" });
+});

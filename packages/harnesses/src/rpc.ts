@@ -23,8 +23,8 @@ const Message = Schema.Union([
 ]);
 const message = reader(Message);
 
-/** Each line, as it comes. The next piece is only taken when the last one was worked on. */
-const linesOf = (input: Readable): Stream.Stream<string, ProgramEnded | TooLong> =>
+/** The lines of each piece, as it comes. The next one is only taken when the last one was worked on. */
+const linesOf = (input: Readable): Stream.Stream<string[], ProgramEnded | TooLong> =>
   Stream.suspend(() => {
     const decoder = new StringDecoder("utf8");
     let parts: string[] = [];
@@ -48,7 +48,6 @@ const linesOf = (input: Readable): Stream.Stream<string, ProgramEnded | TooLong>
           ? new TooLong({ message: "A harness sent a line without an end." })
           : Effect.succeed(lines.filter((line) => line.trim()));
       }),
-      Stream.flattenIterable,
     );
   });
 
@@ -135,7 +134,14 @@ export const makePeer = Effect.fnUntraced(function* (input: Readable, output: Wr
   });
   // Also when it is no longer listened to, so that no call waits for ever.
   yield* Effect.addFinalizer(() => over);
-  yield* Stream.runForEach(linesOf(input), receive).pipe(
+  /** All of them, also after one that nobody can read: the end of a turn may be among them. */
+  const receiveAll = Effect.fnUntraced(function* (lines: string[]) {
+    const all = yield* Effect.forEach(lines, (line) => Effect.result(receive(line)), {
+      concurrency: 1,
+    });
+    for (const one of all) yield* Effect.fromResult(one);
+  });
+  yield* Stream.runForEach(linesOf(input), receiveAll).pipe(
     // What a program says must not end the server. It ends the program.
     Effect.tapError((error) =>
       error._tag === "ProgramEnded"
